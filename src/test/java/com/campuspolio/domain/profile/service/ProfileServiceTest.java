@@ -16,6 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.*;
@@ -249,6 +250,10 @@ class ProfileServiceTest {
 
         setProfileId(profile, 10L);
 
+        LocalDateTime oldUpdatedAt =
+                LocalDateTime.of(2026, 1, 1, 10, 0);
+        setUpdatedAt(profile, oldUpdatedAt);
+
         when(userRepository.findById(userId))
                 .thenReturn(Optional.of(user));
 
@@ -278,6 +283,8 @@ class ProfileServiceTest {
         assertThat(profile.getGrade()).isEqualTo(4);
         assertThat(profile.getProfileImage())
                 .isEqualTo("https://s3.amazonaws.com/profile.png");
+        assertThat(profile.getUpdatedAt()).isAfter(oldUpdatedAt);
+        assertThat(response.updatedAt()).isEqualTo(profile.getUpdatedAt());
     }
 
     @Test
@@ -381,6 +388,15 @@ class ProfileServiceTest {
         idField.set(profile, id);
     }
 
+    private void setUpdatedAt(
+            UserProfile profile,
+            LocalDateTime updatedAt
+    ) throws Exception {
+        Field field = UserProfile.class.getDeclaredField("updatedAt");
+        field.setAccessible(true);
+        field.set(profile, updatedAt);
+    }
+
     @Test
     @DisplayName("탈퇴한 사용자는 프로필을 조회할 수 없다")
     void getMyProfile_deletedUser_throwsException() throws Exception {
@@ -449,7 +465,7 @@ class ProfileServiceTest {
     }
 
     @Test
-    @DisplayName("PATCH 요청에서 일부 필드만 전달하면 나머지 필드는 null로 변경된다")
+    @DisplayName("PATCH 요청에서 일부 필드만 전달하면 나머지 필드는 유지된다")
     void updateProfile_partialRequest_preservesOtherFields()
             throws Exception {
 
@@ -472,13 +488,17 @@ class ProfileServiceTest {
                 "https://example.com/profile.png"
         );
 
+        LocalDateTime oldUpdatedAt =
+                LocalDateTime.of(2026, 1, 1, 10, 0);
+        setUpdatedAt(profile, oldUpdatedAt);
+
         when(userRepository.findById(userId))
                 .thenReturn(Optional.of(user));
 
         when(userProfileRepository.findByUserId(userId))
                 .thenReturn(Optional.of(profile));
 
-        profileService.updateProfile(
+        ProfileUpdateResponse response = profileService.updateProfile(
                 userId,
                 new ProfileUpdateRequest(
                         null,
@@ -492,8 +512,7 @@ class ProfileServiceTest {
 
         assertThat(profile.getNickname()).isEqualTo("새닉네임");
 
-        // 현재 구현의 동작을 확인하는 테스트.
-        // 아래 필드들이 null로 변경되는 것이 현재 코드의 문제점이다.
+
         assertThat(profile.getName()).isEqualTo("홍길동");
         assertThat(profile.getNickname()).isEqualTo("새닉네임");
         assertThat(profile.getBio()).isEqualTo("기존 자기소개");
@@ -501,6 +520,69 @@ class ProfileServiceTest {
         assertThat(profile.getGrade()).isEqualTo(4);
         assertThat(profile.getProfileImage())
                 .isEqualTo("https://example.com/profile.png");
+        assertThat(profile.getUpdatedAt()).isAfter(oldUpdatedAt);
+        assertThat(response.updatedAt()).isEqualTo(profile.getUpdatedAt());
+    }
+
+
+    @Test
+    @DisplayName("동일한 프로필 값을 전달하면 수정 시간이 유지된다")
+    void updateProfile_sameValues_preservesUpdatedAt() throws Exception {
+        Long userId = 1L;
+
+        User user = User.createGoogleUser(
+                "user@korea.ac.kr",
+                "google-123"
+        );
+        setId(user, userId);
+
+        UserProfile profile = UserProfile.create(
+                user,
+                "기존닉네임",
+                "기존 자기소개"
+        );
+
+        profile.update(
+                "홍길동",
+                "기존닉네임",
+                "기존 자기소개",
+                "컴퓨터공학과",
+                4,
+                "https://example.com/profile.png"
+        );
+
+        LocalDateTime oldUpdatedAt =
+                LocalDateTime.of(2026, 1, 1, 10, 0);
+        setUpdatedAt(profile, oldUpdatedAt);
+
+        when(userRepository.findById(userId))
+                .thenReturn(Optional.of(user));
+
+        when(userProfileRepository.findByUserId(userId))
+                .thenReturn(Optional.of(profile));
+
+        ProfileUpdateResponse response = profileService.updateProfile(
+                userId,
+                new ProfileUpdateRequest(
+                        "홍길동",
+                        "기존닉네임",
+                        "기존 자기소개",
+                        "컴퓨터공학과",
+                        4,
+                        "https://example.com/profile.png"
+                )
+        );
+
+        assertThat(profile.getName()).isEqualTo("홍길동");
+        assertThat(profile.getNickname()).isEqualTo("기존닉네임");
+        assertThat(profile.getBio()).isEqualTo("기존 자기소개");
+        assertThat(profile.getMajor()).isEqualTo("컴퓨터공학과");
+        assertThat(profile.getGrade()).isEqualTo(4);
+        assertThat(profile.getProfileImage())
+                .isEqualTo("https://example.com/profile.png");
+
+        assertThat(profile.getUpdatedAt()).isEqualTo(oldUpdatedAt);
+        assertThat(response.updatedAt()).isEqualTo(oldUpdatedAt);
     }
 
 }
