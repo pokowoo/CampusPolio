@@ -1,6 +1,8 @@
 
 package com.campuspolio.global.security;
 
+import com.campuspolio.domain.user.entity.User;
+import com.campuspolio.domain.user.repository.UserRepository;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -25,6 +27,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final String ACCESS_TOKEN_COOKIE = "accessToken";
 
     private final JwtProvider jwtProvider;
+    private final UserRepository userRepository;
 
     @Override
     protected void doFilterInternal(
@@ -43,21 +46,29 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
                     Long userId = jwtProvider.getUserId(token);
 
-                    Authentication authentication =
-                            new UsernamePasswordAuthenticationToken(
-                                    userId,
-                                    null,
-                                    List.of()
-                            );
+                    // 사용자 존재 여부 및 탈퇴 여부 확인
+                    User user = userRepository.findById(userId)
+                            .orElse(null);
 
-                    ((UsernamePasswordAuthenticationToken) authentication)
-                            .setDetails(
-                                    new WebAuthenticationDetailsSource()
-                                            .buildDetails(request)
-                            );
+                    // 탈퇴하지 않은 사용자만 인증 처리
+                    if (user != null && user.isActive()) {
 
-                    SecurityContextHolder.getContext()
-                            .setAuthentication(authentication);
+                        Authentication authentication =
+                                new UsernamePasswordAuthenticationToken(
+                                        userId,
+                                        null,
+                                        List.of()
+                                );
+
+                        ((UsernamePasswordAuthenticationToken) authentication)
+                                .setDetails(
+                                        new WebAuthenticationDetailsSource()
+                                                .buildDetails(request)
+                                );
+
+                        SecurityContextHolder.getContext()
+                                .setAuthentication(authentication);
+                    }
                 }
 
             } catch (JwtException | IllegalArgumentException e) {
