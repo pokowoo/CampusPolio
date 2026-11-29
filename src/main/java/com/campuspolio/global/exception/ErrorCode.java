@@ -245,6 +245,10 @@ public enum ErrorCode {
             "태그는 최대 10개까지 가능합니다."
     )
     ,
+    REQUEST_BODY_INVALID(
+            HttpStatus.BAD_REQUEST,
+            "요청 본문이 올바르지 않습니다. JSON 형식을 확인해주세요."
+    ),
     INTERNAL_SERVER_ERROR(
             HttpStatus.INTERNAL_SERVER_ERROR,
             "서버 오류가 발생했습니다."

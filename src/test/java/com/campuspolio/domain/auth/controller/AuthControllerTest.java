@@ -58,6 +58,25 @@ class AuthControllerTest {
     }
 
     @Test
+    @DisplayName("잘못된 JSON 요청은 400 Bad Request를 반환한다")
+    void login_withMalformedJson_returnsBadRequest() throws Exception {
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {
+                                "idToken":
+                            """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.code").value("REQUEST_BODY_INVALID"))
+                .andExpect(jsonPath("$.message")
+                        .value("요청 본문이 올바르지 않습니다. JSON 형식을 확인해주세요."));
+
+        verifyNoInteractions(authService);
+    }
+
+    @Test
     @DisplayName("로그인 성공 시 사용자 정보와 JWT 쿠키를 반환한다")
     void login_success_returnsUserInfoAndJwtCookies() throws Exception {
 

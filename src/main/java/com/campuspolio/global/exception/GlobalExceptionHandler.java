@@ -53,6 +53,19 @@ public class GlobalExceptionHandler {
                 ));
     }
 
+    /**
+     * JSON 파싱 오류 및 요청 본문 읽기 실패
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ErrorResponse> handleHttpMessageNotReadable(
+            HttpMessageNotReadableException e
+    ) {
+
+        log.warn("잘못된 요청 본문: {}", e.getMessage());
+
+        return toResponse(ErrorCode.REQUEST_BODY_INVALID);
+    }
+
     // 업로드 용량 초과 (spring.servlet.multipart 제한) → 500 대신 400
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ErrorResponse> handleMaxUploadSize(
@@ -63,12 +76,11 @@ public class GlobalExceptionHandler {
         return toResponse(ErrorCode.FILE_SIZE_EXCEEDED);
     }
 
-    // 잘못된 파라미터 타입·누락, 읽을 수 없는 요청 본문 → 500 대신 400
+    // 잘못된 파라미터 타입·누락 → 500 대신 400
     @ExceptionHandler({
             MethodArgumentTypeMismatchException.class,
             MissingServletRequestParameterException.class,
-            MissingServletRequestPartException.class,
-            HttpMessageNotReadableException.class
+            MissingServletRequestPartException.class
     })
     public ResponseEntity<ErrorResponse> handleBadRequest(Exception e) {
         log.warn("Bad request: {}", e.getMessage());
