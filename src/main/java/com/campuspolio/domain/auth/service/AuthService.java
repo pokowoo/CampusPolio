@@ -8,7 +8,9 @@ import com.campuspolio.domain.auth.dto.LoginResponse;
 import com.campuspolio.domain.auth.entity.RefreshToken;
 import com.campuspolio.domain.auth.repository.RefreshTokenRepository;
 import com.campuspolio.domain.user.entity.User;
+import com.campuspolio.domain.user.entity.WithdrawnUserIdentity;
 import com.campuspolio.domain.user.repository.UserRepository;
+import com.campuspolio.domain.user.repository.WithdrawnUserIdentityRepository;
 import com.campuspolio.global.exception.CustomException;
 import com.campuspolio.global.exception.ErrorCode;
 import com.campuspolio.global.security.JwtProvider;
@@ -23,8 +25,11 @@ import java.time.LocalDateTime;
 @RequiredArgsConstructor
 public class AuthService {
 
+    private static final int ACCOUNT_RECOVERY_DAYS = 30;
+
     private final GoogleOAuthClient googleOAuthClient;
     private final UserRepository userRepository;
+    private final WithdrawnUserIdentityRepository withdrawnUserIdentityRepository;
     private final JwtProvider jwtProvider;
     private final RefreshTokenRepository refreshTokenRepository;
 
@@ -43,30 +48,36 @@ public class AuthService {
 
         validateGoogleInfo(googleId, email);
 
-        // 2. 사용자 조회 또는 생성
+        // 2. Google ID 기준 기존 사용자 조회
         User user = userRepository.findByGoogleId(googleId)
-                .orElseGet(() -> createUser(email, googleId));
+                .orElse(null);
 
-        handleDeletedUser(user);
+        // 3. 신규 사용자이거나 탈퇴 계정 복구/재가입 처리
+        if (user == null) {
+            user = createUser(email, googleId);
+        } else {
+            user = handleDeletedUser(user, email, googleId);
+        }
 
-        // 3. JWT 생성
+        // 4. Access Token 생성
         String accessToken =
                 jwtProvider.generateAccessToken(user.getId());
 
+        // 5. Refresh Token 생성
         String refreshToken =
                 jwtProvider.generateRefreshToken(user.getId());
 
-        // 4. Refresh Token 해시 생성
+        // 6. Refresh Token 해시 생성
         String refreshTokenHash =
                 jwtProvider.hashToken(refreshToken);
 
-        // 5. Refresh Token 만료시간 계산
+        // 7. Refresh Token 만료시간 계산
         LocalDateTime expiresAt =
                 LocalDateTime.now().plusNanos(
                         refreshTokenExpiration * 1_000_000
                 );
 
-        // 6. Refresh Token DB 저장
+        // 8. Refresh Token DB 저장
         RefreshToken savedRefreshToken = RefreshToken.create(
                 user,
                 refreshTokenHash,
@@ -75,7 +86,7 @@ public class AuthService {
 
         refreshTokenRepository.save(savedRefreshToken);
 
-        // 7. 로그인 응답 생성
+        // 9. 로그인 응답 생성
         LoginResponse loginResponse = new LoginResponse(
                 user.getId(),
                 user.getEmail(),
@@ -105,11 +116,56 @@ public class AuthService {
         );
     }
 
-    private void handleDeletedUser(User user) {
-        if (user.isDeleted()) {
-            user.restore();
+    /**
+     * 탈퇴 계정 복구 및 30일 초과 계정 처리
+     */
+    private User handleDeletedUser(
+            User user,
+            String email,
+            String googleId
+    ) {
+
+        // 활성 계정이면 그대로 사용
+        if (!user.isDeleted()) {
+            return user;
         }
+
+        LocalDateTime now = LocalDateTime.now();
+
+        LocalDateTime recoveryDeadline =
+                user.getDeletedAt().plusDays(ACCOUNT_RECOVERY_DAYS);
+
+        // 30일 이내라면 기존 계정 복구
+        if (!now.isAfter(recoveryDeadline)) {
+            user.restore();
+            return user;
+        }
+
+        // 30일 초과: 기존 식별정보 보관
+        if (withdrawnUserIdentityRepository
+                .findByUser_Id(user.getId())
+                .isEmpty()) {
+
+            WithdrawnUserIdentity identity =
+                    WithdrawnUserIdentity.create(user);
+
+            withdrawnUserIdentityRepository.save(identity);
+        }
+
+        // 기존 계정의 UNIQUE 식별정보 변경
+        user.replaceIdentityWithWithdrawalPlaceholder();
+
+        /*
+         * 중요:
+         * 새 사용자를 INSERT하기 전에 기존 사용자의
+         * UNIQUE 이메일/Google ID 변경을 DB에 반영한다.
+         */
+        userRepository.flush();
+
+        // 기존 계정은 탈퇴 상태로 유지하고 신규 계정 생성
+        return createUser(email, googleId);
     }
+
     @Transactional
     public void logout(String refreshToken) {
 
@@ -129,16 +185,17 @@ public class AuthService {
         // DB에서 Refresh Token 조회
         refreshTokenRepository.findByTokenHash(tokenHash)
                 .ifPresent(savedToken -> {
+
                     // 이미 폐기되었거나 만료된 토큰은 처리하지 않음
                     if (savedToken.isRevoked()
                             || savedToken.isExpired(LocalDateTime.now())) {
                         return;
                     }
 
-                    // 토큰 폐기
                     savedToken.revoke();
                 });
     }
+
     @Transactional
     public AuthTokenResult refresh(String refreshToken) {
 
@@ -169,32 +226,37 @@ public class AuthService {
 
         User user = savedToken.getUser();
 
-        // 6. JWT의 사용자 ID와 DB 사용자 ID 일치 여부 확인
+        // 6. 탈퇴한 사용자는 토큰 재발급 불가
+        if (user.isDeleted()) {
+            throw new CustomException(ErrorCode.UNAUTHORIZED);
+        }
+
+        // 7. JWT의 사용자 ID와 DB 사용자 ID 일치 여부 확인
         Long tokenUserId = jwtProvider.getUserId(refreshToken);
 
         if (!user.getId().equals(tokenUserId)) {
             throw new CustomException(ErrorCode.UNAUTHORIZED);
         }
 
-        // 7. 기존 Refresh Token 폐기
+        // 8. 기존 Refresh Token 폐기
         savedToken.revoke();
 
-        // 8. 새로운 JWT 생성
+        // 9. 새로운 JWT 생성
         String newAccessToken =
                 jwtProvider.generateAccessToken(user.getId());
 
         String newRefreshToken =
                 jwtProvider.generateRefreshToken(user.getId());
 
-        // 9. 새로운 Refresh Token 해시 생성
+        // 10. 새로운 Refresh Token 해시 생성
         String newTokenHash =
                 jwtProvider.hashToken(newRefreshToken);
 
-        // 10. 새로운 Refresh Token 만료시간 계산
+        // 11. 새로운 Refresh Token 만료시간 계산
         LocalDateTime expiresAt = LocalDateTime.now()
                 .plusNanos(refreshTokenExpiration * 1_000_000);
 
-        // 11. 새로운 Refresh Token DB 저장
+        // 12. 새로운 Refresh Token DB 저장
         RefreshToken newRefreshTokenEntity = RefreshToken.create(
                 user,
                 newTokenHash,
@@ -203,7 +265,7 @@ public class AuthService {
 
         refreshTokenRepository.save(newRefreshTokenEntity);
 
-        // 12. 로그인 응답 및 새 토큰 반환
+        // 13. 로그인 응답 생성
         LoginResponse loginResponse = new LoginResponse(
                 user.getId(),
                 user.getEmail(),

@@ -1,5 +1,7 @@
+
 package com.campuspolio.domain.user.service;
 
+import com.campuspolio.domain.auth.repository.RefreshTokenRepository;
 import com.campuspolio.domain.user.dto.UserMeResponse;
 import com.campuspolio.domain.user.entity.User;
 import com.campuspolio.domain.user.repository.UserRepository;
@@ -18,12 +20,18 @@ import static org.mockito.Mockito.*;
 class UserServiceTest {
 
     private UserRepository userRepository;
+    private RefreshTokenRepository refreshTokenRepository;
     private UserService userService;
 
     @BeforeEach
     void setUp() {
         userRepository = mock(UserRepository.class);
-        userService = new UserService(userRepository);
+        refreshTokenRepository = mock(RefreshTokenRepository.class);
+
+        userService = new UserService(
+                userRepository,
+                refreshTokenRepository
+        );
     }
 
     @Test
@@ -81,7 +89,7 @@ class UserServiceTest {
     }
 
     @Test
-    @DisplayName("회원 탈퇴 시 deletedAt이 기록된다")
+    @DisplayName("회원 탈퇴 시 deletedAt이 기록되고 Refresh Token을 조회한다")
     void withdraw_success() throws Exception {
         User user = User.createGoogleUser(
                 "user@gmail.com",
@@ -99,6 +107,7 @@ class UserServiceTest {
         assertThat(user.isActive()).isFalse();
 
         verify(userRepository).findById(1L);
+        verify(refreshTokenRepository).findAllByUser_Id(1L);
     }
 
     @Test
@@ -112,6 +121,7 @@ class UserServiceTest {
                 .hasMessage(ErrorCode.USER_NOT_FOUND.getMessage());
 
         verify(userRepository).findById(999L);
+        verifyNoInteractions(refreshTokenRepository);
     }
 
     @Test
@@ -132,6 +142,7 @@ class UserServiceTest {
                 .hasMessage(ErrorCode.USER_NOT_FOUND.getMessage());
 
         verify(userRepository).findById(1L);
+        verifyNoInteractions(refreshTokenRepository);
     }
 
     @Test
