@@ -4,6 +4,12 @@ package com.campuspolio.global.exception;
 import com.campuspolio.global.response.ErrorResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -44,6 +50,47 @@ public class GlobalExceptionHandler {
                         false,
                         "VALIDATION_ERROR",
                         message
+                ));
+    }
+
+    // 업로드 용량 초과 (spring.servlet.multipart 제한) → 500 대신 400
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ErrorResponse> handleMaxUploadSize(
+            MaxUploadSizeExceededException e
+    ) {
+        log.warn("Upload size exceeded: {}", e.getMessage());
+
+        return toResponse(ErrorCode.FILE_SIZE_EXCEEDED);
+    }
+
+    // 잘못된 파라미터 타입·누락, 읽을 수 없는 요청 본문 → 500 대신 400
+    @ExceptionHandler({
+            MethodArgumentTypeMismatchException.class,
+            MissingServletRequestParameterException.class,
+            MissingServletRequestPartException.class,
+            HttpMessageNotReadableException.class
+    })
+    public ResponseEntity<ErrorResponse> handleBadRequest(Exception e) {
+        log.warn("Bad request: {}", e.getMessage());
+
+        return toResponse(ErrorCode.INVALID_REQUEST);
+    }
+
+    // 존재하지 않는 주소 (예: /api/projects/) → 500 대신 404
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ErrorResponse> handleNoResource(NoResourceFoundException e) {
+        log.warn("No resource: {}", e.getResourcePath());
+
+        return toResponse(ErrorCode.NOT_FOUND);
+    }
+
+    private ResponseEntity<ErrorResponse> toResponse(ErrorCode errorCode) {
+        return ResponseEntity
+                .status(errorCode.getStatus())
+                .body(new ErrorResponse(
+                        false,
+                        errorCode.name(),
+                        errorCode.getMessage()
                 ));
     }
 

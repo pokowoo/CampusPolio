@@ -33,6 +33,26 @@ public enum ErrorCode {
             "코드 리뷰 가능한 파일이 없습니다."
     ),
 
+    PROJECT_REVIEW_FILE_LIMIT_EXCEEDED(
+            HttpStatus.BAD_REQUEST,
+            "리뷰용 코드 파일은 프로젝트당 최대 20개까지 첨부할 수 있습니다."
+    ),
+
+    INVALID_PAGE_REQUEST(
+            HttpStatus.BAD_REQUEST,
+            "page는 0 이상, size는 1~50 사이여야 합니다."
+    ),
+
+    INVALID_REQUEST(
+            HttpStatus.BAD_REQUEST,
+            "잘못된 요청입니다."
+    ),
+
+    NOT_FOUND(
+            HttpStatus.NOT_FOUND,
+            "요청한 주소를 찾을 수 없습니다."
+    ),
+
     PROJECT_FILE_NOT_FOUND(
             HttpStatus.NOT_FOUND,
             "파일을 찾을 수 없습니다."
@@ -117,6 +137,11 @@ public enum ErrorCode {
     PROJECT_CONTENT_TOO_SHORT(
             HttpStatus.BAD_REQUEST,
             "프로젝트 내용은 최소 30자 이상이어야 합니다."
+    ),
+
+    PROJECT_CONTENT_TOO_LONG(
+            HttpStatus.BAD_REQUEST,
+            "프로젝트 내용은 최대 50,000자까지 입력할 수 있습니다."
     ),
 
     PROJECT_THUMBNAIL_REQUIRED(

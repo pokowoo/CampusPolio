@@ -4,15 +4,11 @@ import com.campuspolio.domain.portfolio.dto.*;
 import com.campuspolio.domain.portfolio.service.PortfolioService;
 import com.campuspolio.global.response.ApiResponse;
 import com.campuspolio.global.security.AuthenticatedUser;
-import com.campuspolio.global.security.SessionConst;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 
 @Tag(name = "Portfolio", description = "포트폴리오 API")
 @RestController
@@ -113,20 +109,11 @@ public class PortfolioController {
                 """
     )
     public ApiResponse<PortfolioDetailResponse> getPortfolioBySlug(
-            @PathVariable String slug
+            @PathVariable String slug,
+
+            // 공개 조회이므로 비로그인도 허용 (비로그인이면 null)
+            @AuthenticatedUser(required = false) Long loginUserId
     ) {
-        // JWT 인증 정보에서 로그인 사용자 ID 추출
-        Authentication authentication =
-                SecurityContextHolder.getContext().getAuthentication();
-
-        Long loginUserId = null;
-
-        if (authentication != null
-                && authentication.isAuthenticated()
-                && authentication.getPrincipal() instanceof Long userId) {
-            loginUserId = userId;
-        }
-
         PortfolioDetailResponse response =
                 portfolioService.getPortfolioBySlug(slug, loginUserId);
 

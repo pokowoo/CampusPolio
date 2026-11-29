@@ -23,9 +23,8 @@ public class EmailAuthController {
     @Operation(
             summary = "이메일 인증번호 발송",
             description = """
-                    사용자가 입력한 대학 이메일(.ac.kr)로 인증번호를 발송합니다
-                    현재 구현에서는 실제 SMTP 발송 대신 서버 로그에 인증번호를 출력합니다.
-                    대학 이메일(.ac.kr)만 인증할 수 있습니다. 
+                    사용자가 입력한 대학 이메일(.ac.kr)로 6자리 인증번호를 메일로 발송합니다.
+                    대학 이메일(.ac.kr)만 인증할 수 있으며, 인증번호는 5분간 유효합니다.
                     """
     )
     @io.swagger.v3.oas.annotations.responses.ApiResponse(
@@ -81,7 +80,7 @@ public class EmailAuthController {
 
     @Operation(
             summary = "이메일 인증번호 재발송",
-            description = "인증번호를 다시 생성하여 발송합니다. 현재는 서버 로그에 인증번호를 출력합니다."
+            description = "인증번호를 다시 생성하여 메일로 발송합니다. 이전 인증번호는 사용할 수 없습니다."
     )
     @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "200",

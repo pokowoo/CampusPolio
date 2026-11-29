@@ -49,8 +49,13 @@ public class ProjectController {
     @Operation(
             summary = "프로젝트 발행",
             description = """
-                    Draft 프로젝트를 발행(PUBLISHED) 상태로 변경합니다.
-                    OWNER만 가능합니다.
+                    편집기의 현재 내용을 저장하고 발행(PUBLISHED + 공개) 상태로 변경합니다.
+                    - OWNER만 가능 (아니면 403 PROJECT_FORBIDDEN)
+                    - 대학 인증 사용자만 가능 (아니면 403 PROJECT_PUBLISH_FORBIDDEN)
+                    - 전체 저장: title, description, content, thumbnail, tags를 모두 보냄 (tags 없으면 [])
+                    - 발행 조건: 썸네일 필수(PROJECT_THUMBNAIL_REQUIRED),
+                      본문 30자 이상(PROJECT_CONTENT_TOO_SHORT, 앞뒤 공백 제외),
+                      최대 50,000자(PROJECT_CONTENT_TOO_LONG)
                     """
     )
     @PostMapping("/{projectId}/publish")
@@ -71,8 +76,11 @@ public class ProjectController {
     @Operation(
             summary = "프로젝트 수정",
             description = """
-                프로젝트를 수정합니다.
-                OWNER만 가능합니다.
+                프로젝트를 수정합니다. (Draft 저장)
+                - OWNER만 가능 (아니면 403 PROJECT_FORBIDDEN)
+                - 전체 저장: 편집기의 현재 상태 전체를 보냄. 보내지 않은 선택 필드는 비운 것으로 저장
+                - title 필수(1~255자), tags 필수(없으면 [], 최대 10개, 태그당 10자)
+                - 본문 최대 50,000자(PROJECT_CONTENT_TOO_LONG)
                 """
     )
     @PatchMapping("/{projectId}")

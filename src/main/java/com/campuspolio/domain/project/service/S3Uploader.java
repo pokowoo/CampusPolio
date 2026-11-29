@@ -82,7 +82,8 @@ public class S3Uploader {
 
         GetObjectPresignRequest presignRequest =
                 GetObjectPresignRequest.builder()
-                        .signatureDuration(Duration.ofMinutes(10))
+                        // 정책: presigned URL 만료 5분
+                        .signatureDuration(Duration.ofMinutes(5))
                         .getObjectRequest(getObjectRequest)
                         .build();
 

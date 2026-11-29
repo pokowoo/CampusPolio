@@ -70,6 +70,8 @@ public class SecurityConfig {
                                 "/api/home",
                                 "/api/projects",
                                 "/api/projects/*",
+                                // 공개 프로젝트 파일 목록 (DRAFT·비공개는 서비스에서 404 처리)
+                                "/api/projects/*/files",
                                 "/api/portfolios/*"
                         ).permitAll()
                         // 그 외 모든 API는 JWT 인증 필요

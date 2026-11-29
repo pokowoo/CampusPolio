@@ -5,6 +5,8 @@ import com.campuspolio.domain.project.entity.Project;
 import com.campuspolio.domain.project.entity.ProjectFile;
 import com.campuspolio.domain.project.repository.ProjectFileRepository;
 import com.campuspolio.domain.project.repository.ProjectRepository;
+import com.campuspolio.domain.project.validator.ProjectFileValidator;
+import com.campuspolio.domain.project.validator.ProjectPermissionValidator;
 import com.campuspolio.global.claude.ClaudeClient;
 import com.campuspolio.global.exception.CustomException;
 import com.campuspolio.global.exception.ErrorCode;
@@ -17,7 +19,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.List;
-import java.util.Set;
 
 @Slf4j
 @Service
@@ -30,26 +31,11 @@ public class ProjectReviewService {
     private final ClaudeClient claudeClient;
     private final ObjectMapper objectMapper;
     private final S3Uploader s3Uploader;
-
-    private static final Set<String> CODE_EXTENSIONS =
-            Set.of(
-                    "java",
-                    "js",
-                    "ts",
-                    "html",
-                    "css",
-                    "py",
-                    "sql",
-                    "xml",
-                    "json",
-                    "yml",
-                    "yaml",
-                    "properties",
-                    "gradle",
-                    "md"
-            );
+    private final ProjectPermissionValidator projectPermissionValidator;
+    private final ProjectFileValidator projectFileValidator;
 
     public ProjectReviewResponse reviewProject(
+            Long loginUserId,
             Long projectId
     ) {
 
@@ -62,6 +48,9 @@ public class ProjectReviewService {
                                 )
                         );
 
+        // 정책: AI 리뷰(Claude API 비용 발생)는 OWNER·MEMBER만 요청 가능
+        projectPermissionValidator.validateMember(project, loginUserId);
+
         List<ProjectFile> files =
                 projectFileRepository
                         .findAllByProjectAndDeletedAtIsNull(
@@ -70,7 +59,8 @@ public class ProjectReviewService {
 
         List<ProjectFile> codeFiles =
                 files.stream()
-                        .filter(this::isCodeFile)
+                        // 리뷰 전용 코드 파일(REVIEW_SOURCE)만 분석
+                        .filter(projectFileValidator::isReviewSource)
                         .toList();
 
         if (codeFiles.isEmpty()) {
@@ -210,26 +200,6 @@ exampleCode는 최대 10줄만 작성하세요.
         }
     }
 
-    private boolean isCodeFile(
-            ProjectFile file
-    ) {
-
-        String fileName =
-                file.getOriginalName()
-                        .toLowerCase();
-
-        int index =
-                fileName.lastIndexOf(".");
-
-        if (index == -1) {
-            return false;
-        }
-
-        String ext =
-                fileName.substring(index + 1);
-
-        return CODE_EXTENSIONS.contains(ext);
-    }
 
     private String downloadFile(
             String url

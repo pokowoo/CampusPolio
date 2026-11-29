@@ -16,6 +16,11 @@ public interface UserProjectRepository
             Project project
     );
 
+    Optional<UserProject> findByUser_IdAndProject_Id(
+            Long userId,
+            Long projectId
+    );
+
     List<UserProject> findAllByUser_Id(
             Long userId
     );
