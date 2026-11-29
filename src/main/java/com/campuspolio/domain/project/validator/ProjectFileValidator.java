@@ -85,9 +85,14 @@ public class ProjectFileValidator {
      * 저장된 파일이 이미지(png, jpg)인지 (확장자 기준)
      */
     public boolean isImage(ProjectFile file) {
-        return IMAGE_TYPES.containsKey(
-                extractExtension(file.getOriginalName())
-        );
+        return isImageName(file.getOriginalName());
+    }
+
+    /**
+     * 파일명(또는 S3 key)이 이미지(png, jpg) 확장자인지
+     */
+    public boolean isImageName(String fileName) {
+        return IMAGE_TYPES.containsKey(extractExtension(fileName));
     }
 
     private void validateImage(MultipartFile file, String extension) {

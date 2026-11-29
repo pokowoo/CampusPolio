@@ -57,7 +57,8 @@ public class S3Uploader {
             String host = uri.getHost();
             String path = uri.getPath();   // URL 디코딩된 경로
 
-            if (host == null || path == null || path.length() < 2) {
+            if (host == null || path == null || path.length() < 2
+                    || !host.endsWith(".amazonaws.com")) {
                 return null;
             }
 

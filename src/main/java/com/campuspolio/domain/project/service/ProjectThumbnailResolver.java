@@ -54,11 +54,14 @@ public class ProjectThumbnailResolver {
     }
 
     /**
-     * DB에 저장된 thumbnail → 응답용 URL
-     * S3 key(또는 예전에 저장된 우리 버킷 URL)는 새 presigned URL로 바꾸고,
-     * 그 외 값은 그대로 돌려준다.
+     * 프로젝트에 저장된 thumbnail → 응답용 URL
+     * 이 프로젝트의 이미지 key(또는 예전에 저장된 우리 버킷 URL)는 새 presigned URL로 바꾼다.
+     * 다른 프로젝트·이미지가 아닌 파일의 key는 다시 서명하지 않는다
+     * (예전에 임의 문자열로 저장된 값이 다른 파일을 영구 노출하지 않도록).
      */
-    public String toUrl(String storedThumbnail) {
+    public String toUrl(Project project) {
+
+        String storedThumbnail = project.getThumbnail();
 
         if (storedThumbnail == null || storedThumbnail.isBlank()) {
             return null;
@@ -67,7 +70,13 @@ public class ProjectThumbnailResolver {
         String key = s3Uploader.extractKey(storedThumbnail);
 
         if (key == null || !key.startsWith(S3Uploader.PROJECT_KEY_ROOT)) {
+            // 우리 S3 파일이 아닌 예전 값은 그대로 돌려준다
             return storedThumbnail;
+        }
+
+        if (!key.startsWith(S3Uploader.projectKeyPrefix(project.getId()))
+                || !projectFileValidator.isImageName(key)) {
+            return null;
         }
 
         return s3Uploader.getPresignedUrl(key);

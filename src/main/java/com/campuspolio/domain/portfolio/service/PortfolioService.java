@@ -624,7 +624,7 @@ public class PortfolioService {
                 project.getId(),
                 project.getTitle(),
                 project.getDescription(),
-                projectThumbnailResolver.toUrl(project.getThumbnail()),
+                projectThumbnailResolver.toUrl(project),
                 portfolioProject.getDisplayOrder()
         );
     }

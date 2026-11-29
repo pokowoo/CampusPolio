@@ -97,7 +97,7 @@ public class ProjectService {
                     new MyProjectResponse(
                             project.getId(),
                             project.getTitle(),
-                            projectThumbnailResolver.toUrl(project.getThumbnail()),
+                            projectThumbnailResolver.toUrl(project),
                             project.getStatus(),
                             userProject.getRole(),
                             project.getUpdatedAt()

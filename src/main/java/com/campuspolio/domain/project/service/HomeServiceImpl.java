@@ -119,7 +119,7 @@ public class HomeServiceImpl implements HomeService {
         return new HomeProjectResponse(
                 project.getId(),
                 project.getTitle(),
-                projectThumbnailResolver.toUrl(project.getThumbnail()),
+                projectThumbnailResolver.toUrl(project),
                 tag,
                 authorName,
                 likeCount,
