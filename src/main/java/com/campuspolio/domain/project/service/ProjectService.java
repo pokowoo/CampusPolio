@@ -32,6 +32,7 @@ public class ProjectService {
     private final TagRepository tagRepository;
     private final ProjectTagRepository projectTagRepository;
     private final ProjectPublishValidator projectPublishValidator;
+    private final ProjectThumbnailResolver projectThumbnailResolver;
 
     /**
      * Draft 생성
@@ -96,7 +97,7 @@ public class ProjectService {
                     new MyProjectResponse(
                             project.getId(),
                             project.getTitle(),
-                            project.getThumbnail(),
+                            projectThumbnailResolver.toUrl(project.getThumbnail()),
                             project.getStatus(),
                             userProject.getRole(),
                             project.getUpdatedAt()
@@ -166,7 +167,8 @@ public class ProjectService {
                 request.title(),
                 request.description(),
                 request.content(),
-                request.thumbnail()
+                // 정책: URL이 아닌 S3 key로 저장
+                projectThumbnailResolver.toStoredKey(project, request.thumbnail())
         );
 
         saveTags(
@@ -227,7 +229,8 @@ public class ProjectService {
                 request.title(),
                 request.description(),
                 request.content(),
-                request.thumbnail()
+                // 정책: URL이 아닌 S3 key로 저장
+                projectThumbnailResolver.toStoredKey(project, request.thumbnail())
         );
 
         saveTags(

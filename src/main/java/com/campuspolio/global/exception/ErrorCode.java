@@ -149,6 +149,11 @@ public enum ErrorCode {
             "프로젝트 썸네일은 필수입니다."
     ),
 
+    PROJECT_THUMBNAIL_INVALID(
+            HttpStatus.BAD_REQUEST,
+            "썸네일은 이 프로젝트에 업로드한 이미지(png, jpg)여야 합니다."
+    ),
+
     PROJECT_ALREADY_DELETED(
             HttpStatus.BAD_REQUEST,
             "이미 삭제된 프로젝트입니다."

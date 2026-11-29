@@ -29,6 +29,7 @@ public class HomeServiceImpl implements HomeService {
     private final UserProjectRepository userProjectRepository;
     private final UserProfileRepository userProfileRepository;
     private final ProjectLikeRepository projectLikeRepository;
+    private final ProjectThumbnailResolver projectThumbnailResolver;
 
     private static final List<String> MAIN_TAGS =
             List.of(
@@ -60,9 +61,12 @@ public class HomeServiceImpl implements HomeService {
                                             .findAllByTag_TagName(tag)
                                             .stream()
                                             .map(ProjectTag::getProject)
+                                            // 정책: 발행 + 공개 + 삭제되지 않은 프로젝트만 노출
                                             .filter(project ->
                                                     project.getStatus()
                                                             == ProjectStatus.PUBLISHED
+                                                            && project.isPublic()
+                                                            && !project.isDeleted()
                                             )
                                             .limit(10)
                                             .map(this::toProjectResponse)
@@ -115,7 +119,7 @@ public class HomeServiceImpl implements HomeService {
         return new HomeProjectResponse(
                 project.getId(),
                 project.getTitle(),
-                project.getThumbnail(),
+                projectThumbnailResolver.toUrl(project.getThumbnail()),
                 tag,
                 authorName,
                 likeCount,

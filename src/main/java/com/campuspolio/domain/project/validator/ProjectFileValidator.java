@@ -81,6 +81,15 @@ public class ProjectFileValidator {
         );
     }
 
+    /**
+     * 저장된 파일이 이미지(png, jpg)인지 (확장자 기준)
+     */
+    public boolean isImage(ProjectFile file) {
+        return IMAGE_TYPES.containsKey(
+                extractExtension(file.getOriginalName())
+        );
+    }
+
     private void validateImage(MultipartFile file, String extension) {
 
         Set<String> allowedTypes = IMAGE_TYPES.get(extension);

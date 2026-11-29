@@ -37,6 +37,7 @@ public class ProjectQueryServiceImpl
     private final S3Uploader s3Uploader;
     private final ProjectPermissionValidator projectPermissionValidator;
     private final ProjectFileValidator projectFileValidator;
+    private final ProjectThumbnailResolver projectThumbnailResolver;
 
     private static final int MIN_PAGE_SIZE = 1;
     private static final int MAX_PAGE_SIZE = 50;
@@ -144,7 +145,7 @@ public class ProjectQueryServiceImpl
                                     project.getId(),
                                     project.getTitle(),
                                     project.getDescription(),
-                                    project.getThumbnail(),
+                                    projectThumbnailResolver.toUrl(project.getThumbnail()),
                                     tags,
                                     users,
                                     project.getViewCount(),
@@ -267,7 +268,7 @@ public class ProjectQueryServiceImpl
                 project.getTitle(),
                 project.getDescription(),
                 project.getContent(),
-                project.getThumbnail(),
+                projectThumbnailResolver.toUrl(project.getThumbnail()),
                 tags,
                 users,
                 files,

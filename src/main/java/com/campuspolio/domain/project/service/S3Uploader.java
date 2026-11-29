@@ -17,6 +17,7 @@ import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 
 import java.io.IOException;
+import java.net.URI;
 import java.time.Duration;
 import java.util.UUID;
 
@@ -27,17 +28,64 @@ public class S3Uploader {
     private final S3Client s3Client;
     private final S3Presigner s3Presigner;
 
+    // 프로젝트 파일 S3 key 형식: projects/{projectId}/{uuid}-{원본파일명}
+    public static final String PROJECT_KEY_ROOT = "projects/";
+
     @Value("${cloud.aws.s3.bucket}")
     private String bucket;
+
+    public static String projectKeyPrefix(Long projectId) {
+        return PROJECT_KEY_ROOT + projectId + "/";
+    }
+
+    /**
+     * S3 key 또는 우리 버킷의 URL(presigned 포함) → S3 key
+     * 다른 호스트의 URL이거나 해석할 수 없으면 null
+     */
+    public String extractKey(String value) {
+
+        if (value == null) {
+            return null;
+        }
+
+        if (!value.startsWith("http://") && !value.startsWith("https://")) {
+            return value;
+        }
+
+        try {
+            URI uri = URI.create(value);
+            String host = uri.getHost();
+            String path = uri.getPath();   // URL 디코딩된 경로
+
+            if (host == null || path == null || path.length() < 2) {
+                return null;
+            }
+
+            path = path.substring(1);
+
+            // virtual-hosted 방식: {bucket}.s3.{region}.amazonaws.com/{key}
+            if (host.startsWith(bucket + ".s3")) {
+                return path;
+            }
+
+            // path 방식: s3.{region}.amazonaws.com/{bucket}/{key}
+            if (host.startsWith("s3.") && path.startsWith(bucket + "/")) {
+                return path.substring(bucket.length() + 1);
+            }
+
+            return null;
+
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
 
     // 파일 업로드
     public String upload(Long projectId, MultipartFile file) {
         try {
             String originalFilename = file.getOriginalFilename();
 
-            String key = "projects/"
-                    + projectId
-                    + "/"
+            String key = projectKeyPrefix(projectId)
                     + UUID.randomUUID()
                     + "-"
                     + originalFilename;
