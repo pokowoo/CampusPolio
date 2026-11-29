@@ -7,7 +7,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-
+import org.springframework.http.converter.HttpMessageNotReadableException;
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -46,6 +46,28 @@ public class GlobalExceptionHandler {
                         message
                 ));
     }
+
+    /**
+     * JSON 파싱 오류 및 요청 본문 읽기 실패
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ErrorResponse> handleHttpMessageNotReadable(
+            HttpMessageNotReadableException e
+    ) {
+
+        log.warn("잘못된 요청 본문: {}", e.getMessage());
+
+        ErrorCode errorCode = ErrorCode.REQUEST_BODY_INVALID;
+
+        return ResponseEntity
+                .status(errorCode.getStatus())
+                .body(new ErrorResponse(
+                        false,
+                        errorCode.name(),
+                        errorCode.getMessage()
+                ));
+    }
+
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleException(Exception e) {
