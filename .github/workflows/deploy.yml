@@ -4,7 +4,7 @@ name: Deploy Spring Boot
 on:
   push:
     branches:
-      - feature/eks-cicd
+      - main-v2
 
 jobs:
   deploy:
