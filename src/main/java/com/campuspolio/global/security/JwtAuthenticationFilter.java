@@ -86,39 +86,33 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         try {
             Long userId = jwtProvider.getUserId(token);
 
-            // 사용자 존재 여부 및 탈퇴 여부 확인
             User user = userRepository.findById(userId)
                     .orElse(null);
 
-            // 존재하지 않거나 탈퇴한 사용자는 인증하지 않음
             if (user == null || !user.isActive()) {
                 request.setAttribute(
                         AUTH_ERROR_CODE_ATTRIBUTE,
                         ErrorCode.AUTH_REQUIRED
                 );
+            } else {
+                Authentication authentication =
+                        new UsernamePasswordAuthenticationToken(
+                                userId,
+                                null,
+                                List.of()
+                        );
 
-                filterChain.doFilter(request, response);
-                return;
+                ((UsernamePasswordAuthenticationToken) authentication)
+                        .setDetails(
+                                new WebAuthenticationDetailsSource()
+                                        .buildDetails(request)
+                        );
+
+                SecurityContextHolder.getContext()
+                        .setAuthentication(authentication);
             }
 
-            Authentication authentication =
-                    new UsernamePasswordAuthenticationToken(
-                            userId,
-                            null,
-                            List.of()
-                    );
-
-            ((UsernamePasswordAuthenticationToken) authentication)
-                    .setDetails(
-                            new WebAuthenticationDetailsSource()
-                                    .buildDetails(request)
-                    );
-
-            SecurityContextHolder.getContext()
-                    .setAuthentication(authentication);
-
         } catch (JwtException | IllegalArgumentException e) {
-            // 검증 이후 발생한 JWT 파싱 및 사용자 ID 오류
             SecurityContextHolder.clearContext();
 
             request.setAttribute(
