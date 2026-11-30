@@ -15,12 +15,16 @@ import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
-
+import java.time.Duration;
+import lombok.extern.slf4j.Slf4j;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
+import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
 import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
 import java.util.UUID;
-
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class S3Uploader {
@@ -122,6 +126,7 @@ public class S3Uploader {
         }
     }
     // 다운로드용 Presigned URL 생성
+
     public String getPresignedUrl(String key) {
 
         GetObjectRequest getObjectRequest = GetObjectRequest.builder()
@@ -131,15 +136,31 @@ public class S3Uploader {
 
         GetObjectPresignRequest presignRequest =
                 GetObjectPresignRequest.builder()
-                        // 정책: presigned URL 만료 5분
-                        .signatureDuration(Duration.ofMinutes(30))
+                        // Presigned URL 만료 시간: 5분
+                        .signatureDuration(Duration.ofMinutes(5))
                         .getObjectRequest(getObjectRequest)
                         .build();
 
-        return s3Presigner.presignGetObject(presignRequest)
-                .url()
-                .toString();
+        PresignedGetObjectRequest presignedRequest =
+                s3Presigner.presignGetObject(presignRequest);
+
+        // URL 생성 결과 검증
+        if (!presignedRequest.isBrowserExecutable()) {
+            throw new IllegalStateException(
+                    "S3 Presigned URL을 브라우저에서 실행할 수 없습니다."
+            );
+        }
+
+        String presignedUrl = presignedRequest.url().toString();
+
+        // 민감한 서명 정보는 로그에 출력하지 않음
+        log.info("S3 Presigned URL 생성 완료. key={}, expiration={}",
+                key,
+                presignedRequest.expiration());
+
+        return presignedUrl;
     }
+
 
     // S3 파일 삭제
     public void delete(String key) {

@@ -19,7 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.List;
-
+import java.net.URI;
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -208,8 +208,8 @@ exampleCode는 최대 10줄만 작성하세요.
         RestTemplate restTemplate =
                 new RestTemplate();
 
-        return restTemplate.getForObject(
-                url,
+        return new RestTemplate().getForObject(
+                URI.create(url),
                 String.class
         );
     }
