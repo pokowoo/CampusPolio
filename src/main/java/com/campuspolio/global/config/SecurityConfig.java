@@ -3,7 +3,9 @@ package com.campuspolio.global.config;
 
 import com.campuspolio.global.security.JwtAuthenticationFilter;
 import com.campuspolio.global.security.RestAuthenticationEntryPoint;
+import jakarta.servlet.Filter;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -14,7 +16,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
-import com.campuspolio.global.security.RestAuthenticationEntryPoint;
+
 import java.util.List;
 
 @Configuration
@@ -33,7 +35,7 @@ public class SecurityConfig {
                         cors.configurationSource(corsConfigurationSource())
                 )
 
-                // CSRF는 쿠키 기반 인증이므로 추후 방어 설정 적용
+                // CSRF 방어 정책은 쿠키 기반 인증에 맞게 별도 적용 필요
                 .csrf(csrf -> csrf.disable())
 
                 .formLogin(form -> form.disable())
@@ -65,19 +67,20 @@ public class SecurityConfig {
                                 "/api/auth/logout"
                         ).permitAll()
 
+                        // 공개 조회 API
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/home",
                                 "/api/projects",
                                 "/api/projects/*",
-                                // 공개 프로젝트 파일 목록 (DRAFT·비공개는 서비스에서 404 처리)
                                 "/api/projects/*/files",
                                 "/api/portfolios/*"
                         ).permitAll()
+
                         // 그 외 모든 API는 JWT 인증 필요
                         .anyRequest().authenticated()
-
                 )
+
                 .exceptionHandling(exception -> exception
                         .authenticationEntryPoint(authenticationEntryPoint)
                 )
@@ -88,6 +91,22 @@ public class SecurityConfig {
                 );
 
         return http.build();
+    }
+
+    /**
+     * JWT 필터가 서블릿 컨테이너에 중복 등록되는 것을 방지한다.
+     * Spring Security Filter Chain에서만 실행되도록 한다.
+     */
+    @Bean
+    public FilterRegistrationBean<Filter> jwtFilterRegistration() {
+
+        FilterRegistrationBean<Filter> registration =
+                new FilterRegistrationBean<>();
+
+        registration.setFilter(jwtAuthenticationFilter);
+        registration.setEnabled(false);
+
+        return registration;
     }
 
     @Bean

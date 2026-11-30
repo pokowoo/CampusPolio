@@ -2,6 +2,7 @@
 package com.campuspolio.global.security;
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
@@ -66,9 +67,38 @@ public class JwtProvider {
                 .compact();
     }
 
+    // Access Token 검증 결과
+    public enum AccessTokenValidationResult {
+        VALID,
+        EXPIRED,
+        INVALID
+    }
+
     // Access Token 검증
     public boolean validateAccessToken(String token) {
-        return validateToken(token, ACCESS);
+        return validateAccessTokenResult(token)
+                == AccessTokenValidationResult.VALID;
+    }
+
+    // Access Token 만료 및 유효성 구분
+    public AccessTokenValidationResult validateAccessTokenResult(String token) {
+        try {
+            Claims claims = parseClaims(token);
+
+            boolean valid = ACCESS.equals(
+                    claims.get(TOKEN_TYPE, String.class)
+            ) && claims.getSubject() != null;
+
+            return valid
+                    ? AccessTokenValidationResult.VALID
+                    : AccessTokenValidationResult.INVALID;
+
+        } catch (ExpiredJwtException e) {
+            return AccessTokenValidationResult.EXPIRED;
+
+        } catch (JwtException | IllegalArgumentException e) {
+            return AccessTokenValidationResult.INVALID;
+        }
     }
 
     // Refresh Token 검증

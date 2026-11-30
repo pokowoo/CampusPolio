@@ -3,6 +3,7 @@ package com.campuspolio.global.security;
 
 import com.campuspolio.domain.user.entity.User;
 import com.campuspolio.domain.user.repository.UserRepository;
+import com.campuspolio.global.exception.ErrorCode;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -25,6 +26,7 @@ import java.util.List;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static final String ACCESS_TOKEN_COOKIE = "accessToken";
+    public static final String AUTH_ERROR_CODE_ATTRIBUTE = "AUTH_ERROR_CODE";
 
     private final JwtProvider jwtProvider;
     private final UserRepository userRepository;
@@ -36,45 +38,93 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             FilterChain filterChain
     ) throws ServletException, IOException {
 
+        // 이미 인증된 요청이라면 추가 검증하지 않음
+        if (SecurityContextHolder.getContext().getAuthentication() != null) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+
         String token = resolveToken(request);
 
-        if (token != null
-                && SecurityContextHolder.getContext().getAuthentication() == null) {
+        // Access Token 쿠키가 없는 경우
+        if (token == null) {
+            request.setAttribute(
+                    AUTH_ERROR_CODE_ATTRIBUTE,
+                    ErrorCode.AUTH_REQUIRED
+            );
 
-            try {
-                if (jwtProvider.validateAccessToken(token)) {
+            filterChain.doFilter(request, response);
+            return;
+        }
 
-                    Long userId = jwtProvider.getUserId(token);
+        // Access Token 유효성 검증
+        JwtProvider.AccessTokenValidationResult validationResult =
+                jwtProvider.validateAccessTokenResult(token);
 
-                    // 사용자 존재 여부 및 탈퇴 여부 확인
-                    User user = userRepository.findById(userId)
-                            .orElse(null);
+        // 토큰 만료
+        if (validationResult == JwtProvider.AccessTokenValidationResult.EXPIRED) {
+            request.setAttribute(
+                    AUTH_ERROR_CODE_ATTRIBUTE,
+                    ErrorCode.ACCESS_TOKEN_EXPIRED
+            );
 
-                    // 탈퇴하지 않은 사용자만 인증 처리
-                    if (user != null && user.isActive()) {
+            filterChain.doFilter(request, response);
+            return;
+        }
 
-                        Authentication authentication =
-                                new UsernamePasswordAuthenticationToken(
-                                        userId,
-                                        null,
-                                        List.of()
-                                );
+        // 위조, 서명 오류, 형식 오류, 토큰 종류 불일치
+        if (validationResult == JwtProvider.AccessTokenValidationResult.INVALID) {
+            request.setAttribute(
+                    AUTH_ERROR_CODE_ATTRIBUTE,
+                    ErrorCode.ACCESS_TOKEN_INVALID
+            );
 
-                        ((UsernamePasswordAuthenticationToken) authentication)
-                                .setDetails(
-                                        new WebAuthenticationDetailsSource()
-                                                .buildDetails(request)
-                                );
+            filterChain.doFilter(request, response);
+            return;
+        }
 
-                        SecurityContextHolder.getContext()
-                                .setAuthentication(authentication);
-                    }
-                }
+        try {
+            Long userId = jwtProvider.getUserId(token);
 
-            } catch (JwtException | IllegalArgumentException e) {
-                // 유효하지 않은 토큰은 인증하지 않은 상태로 다음 필터에 전달
-                SecurityContextHolder.clearContext();
+            // 사용자 존재 여부 및 탈퇴 여부 확인
+            User user = userRepository.findById(userId)
+                    .orElse(null);
+
+            // 존재하지 않거나 탈퇴한 사용자는 인증하지 않음
+            if (user == null || !user.isActive()) {
+                request.setAttribute(
+                        AUTH_ERROR_CODE_ATTRIBUTE,
+                        ErrorCode.AUTH_REQUIRED
+                );
+
+                filterChain.doFilter(request, response);
+                return;
             }
+
+            Authentication authentication =
+                    new UsernamePasswordAuthenticationToken(
+                            userId,
+                            null,
+                            List.of()
+                    );
+
+            ((UsernamePasswordAuthenticationToken) authentication)
+                    .setDetails(
+                            new WebAuthenticationDetailsSource()
+                                    .buildDetails(request)
+                    );
+
+            SecurityContextHolder.getContext()
+                    .setAuthentication(authentication);
+
+        } catch (JwtException | IllegalArgumentException e) {
+            // 검증 이후 발생한 JWT 파싱 및 사용자 ID 오류
+            SecurityContextHolder.clearContext();
+
+            request.setAttribute(
+                    AUTH_ERROR_CODE_ATTRIBUTE,
+                    ErrorCode.ACCESS_TOKEN_INVALID
+            );
         }
 
         filterChain.doFilter(request, response);

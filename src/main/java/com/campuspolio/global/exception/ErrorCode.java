@@ -1,3 +1,4 @@
+
 package com.campuspolio.global.exception;
 
 import lombok.Getter;
@@ -15,19 +16,37 @@ public enum ErrorCode {
             "유효하지 않은 Google 토큰입니다."
     ),
 
+    // JWT 인증 오류
+    AUTH_REQUIRED(
+            HttpStatus.UNAUTHORIZED,
+            "로그인이 필요합니다."
+    ),
+
+    ACCESS_TOKEN_EXPIRED(
+            HttpStatus.UNAUTHORIZED,
+            "Access Token이 만료되었습니다."
+    ),
+
+    ACCESS_TOKEN_INVALID(
+            HttpStatus.UNAUTHORIZED,
+            "유효하지 않은 Access Token입니다."
+    ),
 
     GOOGLE_EMAIL_NOT_FOUND(
             HttpStatus.BAD_REQUEST,
             "Google 계정에서 이메일을 가져올 수 없습니다."
     ),
+
     PROJECT_REVIEW_PARSE_ERROR(
             HttpStatus.INTERNAL_SERVER_ERROR,
             "AI 리뷰 결과를 처리하는 중 오류가 발생했습니다."
     ),
+
     S3_UPLOAD_FAILED(
             HttpStatus.INTERNAL_SERVER_ERROR,
             "S3 업로드에 실패했습니다."
     ),
+
     PROJECT_REVIEW_FILE_NOT_FOUND(
             HttpStatus.BAD_REQUEST,
             "코드 리뷰 가능한 파일이 없습니다."
@@ -177,6 +196,7 @@ public enum ErrorCode {
             HttpStatus.BAD_REQUEST,
             "파일 크기 제한을 초과했습니다."
     ),
+
     PROJECT_PUBLISH_FORBIDDEN(
             HttpStatus.FORBIDDEN,
             "대학 인증 사용자만 프로젝트를 발행할 수 있습니다."
@@ -248,12 +268,13 @@ public enum ErrorCode {
     PROJECT_TAG_LIMIT_EXCEEDED(
             HttpStatus.BAD_REQUEST,
             "태그는 최대 10개까지 가능합니다."
-    )
-    ,
+    ),
+
     REQUEST_BODY_INVALID(
             HttpStatus.BAD_REQUEST,
             "요청 본문이 올바르지 않습니다. JSON 형식을 확인해주세요."
     ),
+
     PROJECT_CONTENT_IMAGE_INVALID(
             HttpStatus.BAD_REQUEST,
             "본문 이미지는 이 프로젝트에 업로드한 유효한 이미지여야 합니다."
@@ -264,7 +285,6 @@ public enum ErrorCode {
             "서버 오류가 발생했습니다."
     );
 
-
     private final HttpStatus status;
     private final String message;
 
@@ -272,5 +292,4 @@ public enum ErrorCode {
         this.status = status;
         this.message = message;
     }
-
 }
