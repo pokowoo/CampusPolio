@@ -23,7 +23,7 @@ public record ProjectUpdateRequest(
         // 최대 50,000자는 서비스에서 PROJECT_CONTENT_TOO_LONG으로 검증
         String content,
 
-        @Size(max = 500, message = "썸네일 경로는 500자 이하로 입력해주세요.")
+        @Size(max = 4096, message = "썸네일 경로는 4096자 이하로 입력해주세요.")
         String thumbnail,
 
         @NotNull(message = "태그 목록은 필수입니다. 태그가 없으면 빈 배열을 보내주세요.")
