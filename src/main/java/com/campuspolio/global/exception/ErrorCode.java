@@ -254,6 +254,11 @@ public enum ErrorCode {
             HttpStatus.BAD_REQUEST,
             "요청 본문이 올바르지 않습니다. JSON 형식을 확인해주세요."
     ),
+    PROJECT_CONTENT_IMAGE_INVALID(
+            HttpStatus.BAD_REQUEST,
+            "본문 이미지는 이 프로젝트에 업로드한 유효한 이미지여야 합니다."
+    ),
+
     INTERNAL_SERVER_ERROR(
             HttpStatus.INTERNAL_SERVER_ERROR,
             "서버 오류가 발생했습니다."
