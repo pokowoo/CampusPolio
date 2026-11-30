@@ -1,3 +1,4 @@
+
 package com.campuspolio.domain.project.service;
 
 import com.campuspolio.domain.project.dto.request.ProjectCreateRequest;
@@ -33,6 +34,7 @@ public class ProjectService {
     private final ProjectTagRepository projectTagRepository;
     private final ProjectPublishValidator projectPublishValidator;
     private final ProjectThumbnailResolver projectThumbnailResolver;
+    private final ProjectContentResolver projectContentResolver;
 
     /**
      * Draft 생성
@@ -166,9 +168,18 @@ public class ProjectService {
         project.update(
                 request.title(),
                 request.description(),
-                request.content(),
-                // 정책: URL이 아닌 S3 key로 저장
-                projectThumbnailResolver.toStoredKey(project, request.thumbnail())
+
+                // 본문 이미지 URL → S3 Key 변환
+                projectContentResolver.toStoredContent(
+                        project,
+                        request.content()
+                ),
+
+                // 썸네일 URL → S3 Key 변환
+                projectThumbnailResolver.toStoredKey(
+                        project,
+                        request.thumbnail()
+                )
         );
 
         saveTags(
@@ -228,9 +239,18 @@ public class ProjectService {
         project.update(
                 request.title(),
                 request.description(),
-                request.content(),
-                // 정책: URL이 아닌 S3 key로 저장
-                projectThumbnailResolver.toStoredKey(project, request.thumbnail())
+
+                // 본문 이미지 URL → S3 Key 변환
+                projectContentResolver.toStoredContent(
+                        project,
+                        request.content()
+                ),
+
+                // 썸네일 URL → S3 Key 변환
+                projectThumbnailResolver.toStoredKey(
+                        project,
+                        request.thumbnail()
+                )
         );
 
         saveTags(

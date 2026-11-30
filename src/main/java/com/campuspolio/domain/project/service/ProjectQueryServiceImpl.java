@@ -1,3 +1,4 @@
+
 package com.campuspolio.domain.project.service;
 
 import com.campuspolio.domain.profile.entity.UserProfile;
@@ -38,6 +39,7 @@ public class ProjectQueryServiceImpl
     private final ProjectPermissionValidator projectPermissionValidator;
     private final ProjectFileValidator projectFileValidator;
     private final ProjectThumbnailResolver projectThumbnailResolver;
+    private final ProjectContentResolver projectContentResolver;
 
     private static final int MIN_PAGE_SIZE = 1;
     private static final int MAX_PAGE_SIZE = 50;
@@ -83,7 +85,6 @@ public class ProjectQueryServiceImpl
         Specification<Project> spec =
                 Specification.allOf(
                         ProjectSpecification.publishedOnly(),
-                        // FE 제안(LIST-01): 제목 + 설명 검색, 태그 AND
                         ProjectSpecification.keywordContains(
                                 condition.keyword()
                         ),
@@ -267,7 +268,13 @@ public class ProjectQueryServiceImpl
                 project.getId(),
                 project.getTitle(),
                 project.getDescription(),
-                project.getContent(),
+
+                // DB의 S3 Key → 새로운 Presigned URL 변환
+                projectContentResolver.toDisplayContent(
+                        project,
+                        project.getContent()
+                ),
+
                 projectThumbnailResolver.toUrl(project),
                 tags,
                 users,
