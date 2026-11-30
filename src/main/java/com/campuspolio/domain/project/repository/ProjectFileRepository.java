@@ -17,4 +17,9 @@ public interface ProjectFileRepository
     Optional<ProjectFile> findByIdAndDeletedAtIsNull(
             Long fileId
     );
+
+    Optional<ProjectFile> findByProjectAndS3KeyAndDeletedAtIsNull(
+            Project project,
+            String s3Key
+    );
 }

@@ -25,7 +25,7 @@ public class ProfileController {
     @GetMapping
     @Operation(
             summary = "내 프로필 조회",
-            description = "로그인 세션에 저장된 사용자 ID를 기준으로 내 프로필을 조회합니다."
+            description = "JWT 인증 정보의 사용자 ID를 기준으로 내 프로필을 조회합니다."
     )
     @io.swagger.v3.oas.annotations.responses.ApiResponse(
             responseCode = "200",

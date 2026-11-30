@@ -28,7 +28,12 @@ public class ProjectQueryController {
 
     @Operation(
             summary = "프로젝트 검색",
-            description = "키워드, 태그, 정렬 조건을 이용하여 공개된 프로젝트를 검색합니다."
+            description = """
+                    공개·발행된 프로젝트를 검색합니다.
+                    - keyword: 제목 또는 설명에 포함
+                    - tags: 선택한 태그를 모두 가진 프로젝트 (AND)
+                    - page는 0부터, size는 1~50 (범위 밖이면 400 INVALID_PAGE_REQUEST)
+                    """
     )
     @GetMapping
     public ApiResponse<ProjectSearchPageResponse> search(
@@ -45,13 +50,17 @@ public class ProjectQueryController {
             @RequestParam(defaultValue = "0")
             int page,
 
-            @Parameter(description = "페이지 크기")
+            @Parameter(description = "페이지 크기 (기본 9, 1~50)")
             @RequestParam(defaultValue = "9")
             int size,
 
-            @Parameter(description = "정렬 조건 (LATEST, POPULAR)")
+            @Parameter(description = "정렬 조건 (LATEST: 최신순, VIEW_COUNT: 조회수순)")
             @RequestParam(defaultValue = "LATEST")
-            ProjectFilterType filterType
+            ProjectFilterType filterType,
+
+            // 공개 조회이므로 비로그인도 허용 (로그인 시 isLiked 계산)
+            @AuthenticatedUser(required = false)
+            Long loginUserId
 
     ) {
 
@@ -66,7 +75,7 @@ public class ProjectQueryController {
 
         return ApiResponse.success(
                 projectQueryService.search(
-                        null,
+                        loginUserId,
                         condition
                 )
         );
@@ -74,7 +83,12 @@ public class ProjectQueryController {
 
     @Operation(
             summary = "프로젝트 상세 조회",
-            description = "프로젝트 ID를 이용하여 프로젝트 상세 정보를 조회합니다."
+            description = """
+                    프로젝트 상세 정보를 조회합니다.
+                    - 발행 + 공개 프로젝트는 비로그인도 조회 가능, 조회 시 조회수 증가
+                    - DRAFT·비공개 프로젝트는 OWNER·MEMBER만 조회 가능, 그 외 404 (존재 숨김)
+                    - 리뷰 전용 코드 파일은 OWNER·MEMBER에게만 files에 포함
+                    """
     )
     @GetMapping("/{projectId}")
     public ApiResponse<ProjectDetailResponse> getProjectDetail(

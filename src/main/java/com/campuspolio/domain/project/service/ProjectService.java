@@ -8,6 +8,7 @@ import com.campuspolio.domain.project.dto.response.ProjectCreateResponse;
 import com.campuspolio.domain.project.dto.response.ProjectUpdateResponse;
 import com.campuspolio.domain.project.entity.*;
 import com.campuspolio.domain.project.repository.*;
+import com.campuspolio.domain.project.validator.ProjectPublishValidator;
 import com.campuspolio.domain.user.entity.User;
 import com.campuspolio.domain.user.repository.UserRepository;
 import com.campuspolio.global.exception.CustomException;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 
 @Service
@@ -29,6 +31,8 @@ public class ProjectService {
     private final UserProjectRepository userProjectRepository;
     private final TagRepository tagRepository;
     private final ProjectTagRepository projectTagRepository;
+    private final ProjectPublishValidator projectPublishValidator;
+    private final ProjectThumbnailResolver projectThumbnailResolver;
 
     /**
      * Draft 생성
@@ -93,7 +97,7 @@ public class ProjectService {
                     new MyProjectResponse(
                             project.getId(),
                             project.getTitle(),
-                            project.getThumbnail(),
+                            projectThumbnailResolver.toUrl(project),
                             project.getStatus(),
                             userProject.getRole(),
                             project.getUpdatedAt()
@@ -152,11 +156,19 @@ public class ProjectService {
             );
         }
 
+        // 정책: 제목 + 썸네일 + 본문 30~50,000자
+        projectPublishValidator.validatePublishable(
+                request.title(),
+                request.thumbnail(),
+                request.content()
+        );
+
         project.update(
                 request.title(),
                 request.description(),
                 request.content(),
-                project.getThumbnail()
+                // 정책: URL이 아닌 S3 key로 저장
+                projectThumbnailResolver.toStoredKey(project, request.thumbnail())
         );
 
         saveTags(
@@ -209,11 +221,16 @@ public class ProjectService {
             );
         }
 
+        projectPublishValidator.validateContentLength(
+                request.content()
+        );
+
         project.update(
                 request.title(),
                 request.description(),
                 request.content(),
-                request.thumbnail()
+                // 정책: URL이 아닌 S3 key로 저장
+                projectThumbnailResolver.toStoredKey(project, request.thumbnail())
         );
 
         saveTags(
@@ -242,7 +259,8 @@ public class ProjectService {
             return;
         }
 
-        for (String tagName : tagNames) {
+        // 정책: 태그 unique (같은 요청 안의 중복 태그는 하나로 병합)
+        for (String tagName : new LinkedHashSet<>(tagNames)) {
 
             Tag tag =
                     tagRepository

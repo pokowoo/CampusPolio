@@ -9,6 +9,8 @@ import com.campuspolio.domain.project.entity.ProjectFilterType;
 import com.campuspolio.domain.project.entity.UserProject;
 import com.campuspolio.domain.project.repository.*;
 import com.campuspolio.domain.project.specification.ProjectSpecification;
+import com.campuspolio.domain.project.validator.ProjectFileValidator;
+import com.campuspolio.domain.project.validator.ProjectPermissionValidator;
 import com.campuspolio.domain.user.entity.User;
 import com.campuspolio.global.exception.CustomException;
 import com.campuspolio.global.exception.ErrorCode;
@@ -33,12 +35,25 @@ public class ProjectQueryServiceImpl
     private final ProjectLikeRepository projectLikeRepository;
     private final ProjectFileRepository projectFileRepository;
     private final S3Uploader s3Uploader;
+    private final ProjectPermissionValidator projectPermissionValidator;
+    private final ProjectFileValidator projectFileValidator;
+    private final ProjectThumbnailResolver projectThumbnailResolver;
+
+    private static final int MIN_PAGE_SIZE = 1;
+    private static final int MAX_PAGE_SIZE = 50;
 
     @Override
     public ProjectSearchPageResponse search(
             Long loginUserId,
             ProjectSearchCondition condition
     ) {
+
+        // FE 제안(COMMON-02): page 0부터, size 1~50 (범위 밖이면 400)
+        if (condition.page() < 0
+                || condition.size() < MIN_PAGE_SIZE
+                || condition.size() > MAX_PAGE_SIZE) {
+            throw new CustomException(ErrorCode.INVALID_PAGE_REQUEST);
+        }
 
         Sort sort;
 
@@ -68,10 +83,11 @@ public class ProjectQueryServiceImpl
         Specification<Project> spec =
                 Specification.allOf(
                         ProjectSpecification.publishedOnly(),
-                        ProjectSpecification.titleContains(
+                        // FE 제안(LIST-01): 제목 + 설명 검색, 태그 AND
+                        ProjectSpecification.keywordContains(
                                 condition.keyword()
                         ),
-                        ProjectSpecification.hasTags(
+                        ProjectSpecification.hasAllTags(
                                 condition.tags()
                         )
                 );
@@ -129,12 +145,17 @@ public class ProjectQueryServiceImpl
                                     project.getId(),
                                     project.getTitle(),
                                     project.getDescription(),
-                                    project.getThumbnail(),
+                                    projectThumbnailResolver.toUrl(project),
                                     tags,
                                     users,
                                     project.getViewCount(),
                                     likeCount,
-                                    false
+                                    loginUserId != null
+                                            && projectLikeRepository
+                                            .existsByUser_IdAndProject_Id(
+                                                    loginUserId,
+                                                    project.getId()
+                                            )
                             );
                         })
                         .toList();
@@ -166,7 +187,16 @@ public class ProjectQueryServiceImpl
                                 )
                         );
 
-        project.increaseViewCount();
+        // 정책: DRAFT·비공개 프로젝트는 OWNER·MEMBER만, 그 외 404 (존재 숨김)
+        projectPermissionValidator.validateReadable(project, loginUserId);
+
+        boolean isParticipant =
+                projectPermissionValidator.isParticipant(project, loginUserId);
+
+        // 정책: 조회수는 발행 + 공개 프로젝트만 증가
+        if (projectPermissionValidator.isPubliclyVisible(project)) {
+            project.increaseViewCount();
+        }
 
         List<String> tags =
                 projectTagRepository
@@ -207,6 +237,9 @@ public class ProjectQueryServiceImpl
                 projectFileRepository
                         .findAllByProjectAndDeletedAtIsNull(project)
                         .stream()
+                        // 리뷰 전용 코드 파일은 OWNER·MEMBER에게만 노출
+                        .filter(file -> isParticipant
+                                || !projectFileValidator.isReviewSource(file))
                         .map(file ->
                                 new ProjectDetailFileResponse(
                                         file.getId(),
@@ -235,7 +268,7 @@ public class ProjectQueryServiceImpl
                 project.getTitle(),
                 project.getDescription(),
                 project.getContent(),
-                project.getThumbnail(),
+                projectThumbnailResolver.toUrl(project),
                 tags,
                 users,
                 files,

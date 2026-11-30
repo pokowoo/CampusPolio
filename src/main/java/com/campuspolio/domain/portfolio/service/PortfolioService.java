@@ -9,6 +9,7 @@ import com.campuspolio.domain.project.entity.Project;
 import com.campuspolio.domain.project.entity.ProjectStatus;
 import com.campuspolio.domain.project.repository.UserProjectRepository;
 import com.campuspolio.domain.project.repository.ProjectRepository;
+import com.campuspolio.domain.project.service.ProjectThumbnailResolver;
 import com.campuspolio.domain.user.entity.User;
 import com.campuspolio.domain.user.repository.UserRepository;
 import com.campuspolio.global.exception.CustomException;
@@ -43,6 +44,7 @@ public class PortfolioService {
     private final UserProjectRepository userProjectRepository;
     private final PortfolioRepository portfolioRepository;
     private final PortfolioProjectRepository portfolioProjectRepository;
+    private final ProjectThumbnailResolver projectThumbnailResolver;
 
     // =========================
     // 포트폴리오 생성
@@ -622,7 +624,7 @@ public class PortfolioService {
                 project.getId(),
                 project.getTitle(),
                 project.getDescription(),
-                project.getThumbnail(),
+                projectThumbnailResolver.toUrl(project),
                 portfolioProject.getDisplayOrder()
         );
     }

@@ -4,10 +4,8 @@ import com.campuspolio.domain.portfolio.dto.*;
 import com.campuspolio.domain.portfolio.service.PortfolioService;
 import com.campuspolio.global.response.ApiResponse;
 import com.campuspolio.global.security.AuthenticatedUser;
-
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
-
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
@@ -96,7 +94,6 @@ public class PortfolioController {
     // slug 기반 포트폴리오 상세 조회
     // =========================
 
-
     @GetMapping("/portfolios/{slug}")
     @Operation(
             summary = "slug 기반 포트폴리오 조회",
@@ -113,6 +110,8 @@ public class PortfolioController {
     )
     public ApiResponse<PortfolioDetailResponse> getPortfolioBySlug(
             @PathVariable String slug,
+
+            // 공개 조회이므로 비로그인도 허용 (비로그인이면 null)
             @AuthenticatedUser(required = false) Long loginUserId
     ) {
         PortfolioDetailResponse response =
