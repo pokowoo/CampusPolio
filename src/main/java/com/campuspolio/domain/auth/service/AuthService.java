@@ -214,7 +214,7 @@ public class AuthService {
 
         // 4. DB에서 기존 Refresh Token 조회
         RefreshToken savedToken = refreshTokenRepository
-                .findByTokenHash(tokenHash)
+                .findByTokenHashForUpdate(tokenHash)
                 .orElseThrow(() ->
                         new CustomException(ErrorCode.UNAUTHORIZED));
 
