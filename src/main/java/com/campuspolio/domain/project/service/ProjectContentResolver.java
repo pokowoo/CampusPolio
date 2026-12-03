@@ -22,11 +22,13 @@ public class ProjectContentResolver {
     /**
      * Markdown 이미지: ![설명](URL), ![설명](URL "캡션"), ![설명](<URL>), ![설명](<URL> "캡션")
      * group(1) = "![설명](", group(2) = URL 또는 <URL>, group(3) = 캡션(있으면) + ")"
+     * URL 안의 짝이 맞는 괄호는 허용한다(CommonMark 규칙).
+     * 예전에 괄호를 인코딩하지 않고 저장된 "...image%20(1).png"도 끝까지 읽기 위함.
      */
     private static final Pattern MARKDOWN_IMAGE_PATTERN =
             Pattern.compile(
                     "(!\\[[^\\]]*\\]\\()"
-                            + "(<[^<>\\n]+>|[^\\s)<>]+)"
+                            + "(<[^<>\\n]+>|(?:[^\\s()<>]|\\([^\\s()<>]*\\))+)"
                             + "((?:[ \\t]+(?:\"[^\"\\n]*\"|'[^'\\n]*'))?[ \\t]*\\))"
             );
 
