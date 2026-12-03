@@ -28,6 +28,15 @@ public class ProjectThumbnailResolver {
      * 이 프로젝트에 업로드된(삭제되지 않은) 이미지 파일만 썸네일로 허용한다.
      */
     public String toStoredKey(Project project, String thumbnail) {
+        return toStoredKey(project, thumbnail, false);
+    }
+
+    /**
+     * @param allowDeletedImage true면(Draft 저장) 이 프로젝트에 올렸다가 삭제한 이미지는
+     *                          거부하지 않고 썸네일을 비운다(null).
+     *                          발행·발행된 프로젝트 수정에서는 지금처럼 400.
+     */
+    public String toStoredKey(Project project, String thumbnail, boolean allowDeletedImage) {
 
         if (thumbnail == null || thumbnail.isBlank()) {
             return null;
@@ -38,6 +47,11 @@ public class ProjectThumbnailResolver {
         if (key == null
                 || !key.startsWith(S3Uploader.projectKeyPrefix(project.getId()))) {
             throw new CustomException(ErrorCode.PROJECT_THUMBNAIL_INVALID);
+        }
+
+        if (allowDeletedImage
+                && projectFileRepository.existsByProjectAndS3KeyAndDeletedAtIsNotNull(project, key)) {
+            return null;
         }
 
         ProjectFile file = projectFileRepository
@@ -76,6 +90,13 @@ public class ProjectThumbnailResolver {
 
         if (!key.startsWith(S3Uploader.projectKeyPrefix(project.getId()))
                 || !projectFileValidator.isImageName(key)) {
+            return null;
+        }
+
+        // 삭제된 파일이면 열리지 않는(404) URL 대신 null
+        if (projectFileRepository
+                .findByProjectAndS3KeyAndDeletedAtIsNull(project, key)
+                .isEmpty()) {
             return null;
         }
 

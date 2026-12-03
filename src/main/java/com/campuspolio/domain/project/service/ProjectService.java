@@ -236,6 +236,10 @@ public class ProjectService {
                 request.content()
         );
 
+        // Draft 저장에서만 삭제한 이미지가 남아 있어도 허용 (본문은 그대로, 썸네일은 비움)
+        // 발행된 프로젝트 수정은 발행과 같이 400
+        boolean isDraft = project.getStatus() == ProjectStatus.DRAFT;
+
         project.update(
                 request.title(),
                 request.description(),
@@ -243,13 +247,15 @@ public class ProjectService {
                 // 본문 이미지 URL → S3 Key 변환
                 projectContentResolver.toStoredContent(
                         project,
-                        request.content()
+                        request.content(),
+                        isDraft
                 ),
 
                 // 썸네일 URL → S3 Key 변환
                 projectThumbnailResolver.toStoredKey(
                         project,
-                        request.thumbnail()
+                        request.thumbnail(),
+                        isDraft
                 )
         );
 
@@ -274,6 +280,11 @@ public class ProjectService {
         projectTagRepository.deleteAllByProject(
                 project
         );
+
+        // 삭제를 먼저 DB에 반영한다.
+        // Hibernate는 insert를 delete보다 먼저 실행하므로, flush하지 않으면
+        // 같은 태그를 다시 저장할 때 uq_project_tag 중복으로 500이 난다.
+        projectTagRepository.flush();
 
         if (tagNames == null) {
             return;

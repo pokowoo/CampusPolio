@@ -22,4 +22,10 @@ public interface ProjectFileRepository
             Project project,
             String s3Key
     );
+
+    // 이 프로젝트에 올렸다가 삭제한 파일인지 (Draft 저장 시 남은 참조 허용 판단용)
+    boolean existsByProjectAndS3KeyAndDeletedAtIsNotNull(
+            Project project,
+            String s3Key
+    );
 }
