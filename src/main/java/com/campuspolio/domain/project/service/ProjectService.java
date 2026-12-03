@@ -275,6 +275,11 @@ public class ProjectService {
                 project
         );
 
+        // 삭제를 먼저 DB에 반영한다.
+        // Hibernate는 insert를 delete보다 먼저 실행하므로, flush하지 않으면
+        // 같은 태그를 다시 저장할 때 uq_project_tag 중복으로 500이 난다.
+        projectTagRepository.flush();
+
         if (tagNames == null) {
             return;
         }

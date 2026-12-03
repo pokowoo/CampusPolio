@@ -99,7 +99,11 @@ public class ProjectContentResolver {
         validateProjectImage(project, key);
 
         // Markdown 내부에 안전하게 저장하기 위해 경로 인코딩
-        return UriUtils.encodePath(key, StandardCharsets.UTF_8);
+        // encodePath는 괄호를 남기므로 직접 인코딩한다.
+        // (남기면 "image (1).png"가 ![](...image%20(1).png)로 저장돼 첫 ')'에서 이미지 경로가 잘린다)
+        return UriUtils.encodePath(key, StandardCharsets.UTF_8)
+                .replace("(", "%28")
+                .replace(")", "%29");
     }
 
     private String toDisplayImageUrl(Project project, String imageValue) {
