@@ -19,18 +19,37 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class ProjectContentResolver {
 
+    /**
+     * Markdown 이미지: ![설명](URL), ![설명](URL "캡션"), ![설명](<URL>), ![설명](<URL> "캡션")
+     * group(1) = "![설명](", group(2) = URL 또는 <URL>, group(3) = 캡션(있으면) + ")"
+     */
     private static final Pattern MARKDOWN_IMAGE_PATTERN =
-            Pattern.compile("(!\\[[^\\]]*\\]\\()([^\\s)]+)(\\))");
+            Pattern.compile(
+                    "(!\\[[^\\]]*\\]\\()"
+                            + "(<[^<>\\n]+>|[^\\s)<>]+)"
+                            + "((?:[ \\t]+(?:\"[^\"\\n]*\"|'[^'\\n]*'))?[ \\t]*\\))"
+            );
 
     private final S3Uploader s3Uploader;
     private final ProjectFileRepository projectFileRepository;
     private final ProjectFileValidator projectFileValidator;
 
     /**
-     * 요청 본문에 포함된 S3 이미지 URL을 S3 Key로 변환한다.
+     * 요청 본문에 포함된 S3 이미지 URL을 S3 Key로 변환한다. (발행·발행된 프로젝트 수정용)
      * DB에는 Presigned URL이 아닌 S3 Key를 저장한다.
+     * 이 프로젝트에 업로드한, 삭제되지 않은 이미지만 허용한다.
      */
     public String toStoredContent(Project project, String content) {
+        return toStoredContent(project, content, false);
+    }
+
+    /**
+     * @param allowDeletedImages true면(Draft 저장) 이 프로젝트에 올렸다가 삭제한 이미지가
+     *                           본문에 남아 있어도 거부하지 않고 key 그대로 저장한다.
+     *                           (파일 삭제 후 저장하지 않고 화면을 닫으면 Draft가 계속 저장 불가가 되는 것을 막는다)
+     *                           다른 프로젝트 파일·올린 적 없는 key는 이 경우에도 거부한다.
+     */
+    public String toStoredContent(Project project, String content, boolean allowDeletedImages) {
 
         if (content == null || content.isBlank()) {
             return content;
@@ -40,8 +59,10 @@ public class ProjectContentResolver {
         StringBuffer result = new StringBuffer();
 
         while (matcher.find()) {
-            String imageUrl = matcher.group(2);
-            String storedValue = toStoredImageKey(project, imageUrl);
+            String storedValue = rewrap(
+                    matcher.group(2),
+                    toStoredImageKey(project, unwrap(matcher.group(2)), allowDeletedImages)
+            );
 
             matcher.appendReplacement(
                     result,
@@ -70,8 +91,10 @@ public class ProjectContentResolver {
         StringBuffer result = new StringBuffer();
 
         while (matcher.find()) {
-            String imageKey = matcher.group(2);
-            String displayValue = toDisplayImageUrl(project, imageKey);
+            String displayValue = rewrap(
+                    matcher.group(2),
+                    toDisplayImageUrl(project, unwrap(matcher.group(2)))
+            );
 
             matcher.appendReplacement(
                     result,
@@ -87,7 +110,19 @@ public class ProjectContentResolver {
         return result.toString();
     }
 
-    private String toStoredImageKey(Project project, String imageUrl) {
+    // ![설명](<URL>) 형식의 꺾쇠를 벗긴다
+    private static String unwrap(String value) {
+        return value.startsWith("<") && value.endsWith(">")
+                ? value.substring(1, value.length() - 1)
+                : value;
+    }
+
+    // 원래 꺾쇠 형식이었으면 다시 감싼다
+    private static String rewrap(String original, String value) {
+        return original.startsWith("<") ? "<" + value + ">" : value;
+    }
+
+    private String toStoredImageKey(Project project, String imageUrl, boolean allowDeletedImages) {
 
         String key = extractImageKey(imageUrl);
 
@@ -96,7 +131,14 @@ public class ProjectContentResolver {
             return imageUrl;
         }
 
-        validateProjectImage(project, key);
+        // Draft 저장: 이 프로젝트에 올렸다가 삭제한 이미지는 거부하지 않는다
+        boolean deletedOwnImage = allowDeletedImages
+                && key.startsWith(S3Uploader.projectKeyPrefix(project.getId()))
+                && projectFileRepository.existsByProjectAndS3KeyAndDeletedAtIsNotNull(project, key);
+
+        if (!deletedOwnImage) {
+            validateProjectImage(project, key);
+        }
 
         // Markdown 내부에 안전하게 저장하기 위해 경로 인코딩
         // encodePath는 괄호를 남기므로 직접 인코딩한다.

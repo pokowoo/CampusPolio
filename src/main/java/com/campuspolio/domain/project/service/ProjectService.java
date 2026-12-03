@@ -236,6 +236,10 @@ public class ProjectService {
                 request.content()
         );
 
+        // Draft 저장에서만 삭제한 이미지가 남아 있어도 허용 (본문은 그대로, 썸네일은 비움)
+        // 발행된 프로젝트 수정은 발행과 같이 400
+        boolean isDraft = project.getStatus() == ProjectStatus.DRAFT;
+
         project.update(
                 request.title(),
                 request.description(),
@@ -243,13 +247,15 @@ public class ProjectService {
                 // 본문 이미지 URL → S3 Key 변환
                 projectContentResolver.toStoredContent(
                         project,
-                        request.content()
+                        request.content(),
+                        isDraft
                 ),
 
                 // 썸네일 URL → S3 Key 변환
                 projectThumbnailResolver.toStoredKey(
                         project,
-                        request.thumbnail()
+                        request.thumbnail(),
+                        isDraft
                 )
         );
 
