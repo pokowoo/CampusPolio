@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "documents": [
+    {
+      "id": "01a2bc34-5c4f-77e4-9b8b-ca4978e4a3d4",
+      "source": {
+        "kind": "managed",
+        "path": "documents/CampusPolio_AWS_네트워크_아키텍처.md"
+      },
+      "sha256": "3cd971886d647e0b0aa789b849d5b7475af1c961fa2b2da63521b2a2f9c78b2a",
+      "bytes": 22503,
+      "indexed_at": "2026-12-28T10:31:17.827Z",
+      "extraction": {
+        "state": "extracted",
+        "extractor": {
+          "name": "builtin-text",
+          "version": "1"
+        },
+        "chars": 16633,
+        "truncated": false,
+        "source_revision": "3cd971886d647e0b0aa789b849d5b7475af1c961fa2b2da63521b2a2f9c78b2a"
+      },
+      "summary": {
+        "state": "generated",
+        "path": "documentkb/01a2bc34-5c4f-77e4-9b8b-ca4978e4a3d4/summary.md",
+        "source_revision": "3cd971886d647e0b0aa789b849d5b7475af1c961fa2b2da63521b2a2f9c78b2a"
+      },
+      "content": "documentkb/01a2bc34-5c4f-77e4-9b8b-ca4978e4a3d4/content.md",
+      "content_sha256": "3cd971886d647e0b0aa789b849d5b7475af1c961fa2b2da63521b2a2f9c78b2a",
+      "copied_from": {
+        "path": "document/CampusPolio_AWS_네트워크_아키텍처.md",
+        "sha256": "3cd971886d647e0b0aa789b849d5b7475af1c961fa2b2da63521b2a2f9c78b2a"
+      },
+      "summary_sha256": "720ed237a930421213de3399816c003c5c7d7e396a29efce077823c0680048c6",
+      "tags": [
+        "aws",
+        "network",
+        "architecture",
+        "vpc",
+        "ec2",
+        "eks",
+        "infrastructure"
+      ]
+    }
+  ]
+}
