@@ -7,6 +7,8 @@ import com.campuspolio.domain.profile.dto.ProfileResponse;
 import com.campuspolio.domain.profile.dto.ProfileUpdateRequest;
 import com.campuspolio.domain.profile.dto.ProfileUpdateResponse;
 import com.campuspolio.domain.profile.service.ProfileService;
+import com.campuspolio.domain.user.entity.User;
+import com.campuspolio.domain.user.repository.UserRepository;
 import com.campuspolio.global.config.SecurityConfig;
 import com.campuspolio.global.config.WebConfig;
 import com.campuspolio.global.exception.CustomException;
@@ -31,6 +33,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.LocalDateTime;
+import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -63,19 +66,28 @@ class ProfileControllerTest {
     @MockitoBean
     private JwtProvider jwtProvider;
 
+    // JwtAuthenticationFilter가 탈퇴 사용자 확인에 UserRepository를 쓴다.
+    @MockitoBean
+    private UserRepository userRepository;
+
     /**
      * JWT 인증 쿠키 생성
      *
      * 실제 JwtAuthenticationFilter를 실행하고
-     * JwtProvider의 토큰 검증 결과만 Mock 처리한다.
+     * JwtProvider의 토큰 검증 결과와 사용자 조회만 Mock 처리한다.
      */
     private Cookie validAccessToken(Long userId) {
 
-        when(jwtProvider.validateAccessToken(VALID_ACCESS_TOKEN))
-                .thenReturn(true);
+        when(jwtProvider.validateAccessTokenResult(VALID_ACCESS_TOKEN))
+                .thenReturn(JwtProvider.AccessTokenValidationResult.VALID);
 
         when(jwtProvider.getUserId(VALID_ACCESS_TOKEN))
                 .thenReturn(userId);
+
+        when(userRepository.findById(userId))
+                .thenReturn(Optional.of(
+                        User.createGoogleUser("user@test.com", "google-id")
+                ));
 
         return new Cookie("accessToken", VALID_ACCESS_TOKEN);
     }
@@ -146,8 +158,8 @@ class ProfileControllerTest {
 
         String invalidToken = "invalid-token";
 
-        when(jwtProvider.validateAccessToken(invalidToken))
-                .thenReturn(false);
+        when(jwtProvider.validateAccessTokenResult(invalidToken))
+                .thenReturn(JwtProvider.AccessTokenValidationResult.INVALID);
 
         mockMvc.perform(get("/api/profile")
                         .cookie(new Cookie("accessToken", invalidToken)))

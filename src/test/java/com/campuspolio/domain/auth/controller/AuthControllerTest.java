@@ -4,6 +4,7 @@ package com.campuspolio.domain.auth.controller;
 import com.campuspolio.domain.auth.dto.AuthTokenResult;
 import com.campuspolio.domain.auth.dto.LoginResponse;
 import com.campuspolio.domain.auth.service.AuthService;
+import com.campuspolio.domain.user.repository.UserRepository;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -35,6 +36,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AuthControllerTest {
     @MockitoBean
     private JwtProvider jwtProvider;
+
+    // JwtAuthenticationFilter 빈이 탈퇴 사용자 확인에 UserRepository를 쓴다.
+    @MockitoBean
+    private UserRepository userRepository;
 
     @Autowired
     private MockMvc mockMvc;
