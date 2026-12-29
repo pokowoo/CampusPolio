@@ -42,6 +42,11 @@ public enum ErrorCode {
             "AI 리뷰 결과를 처리하는 중 오류가 발생했습니다."
     ),
 
+    PROJECT_REVIEW_TRUNCATED(
+            HttpStatus.INTERNAL_SERVER_ERROR,
+            "AI 리뷰 응답이 길이 제한을 넘어 중간에 잘렸습니다. 다시 시도해 주세요."
+    ),
+
     S3_UPLOAD_FAILED(
             HttpStatus.INTERNAL_SERVER_ERROR,
             "S3 업로드에 실패했습니다."
