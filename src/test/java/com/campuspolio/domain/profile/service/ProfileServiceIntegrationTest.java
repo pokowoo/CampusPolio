@@ -25,6 +25,8 @@ import static org.assertj.core.api.Assertions.assertThat;
         "spring.datasource.username=sa",
         "spring.datasource.password=",
         "spring.jpa.hibernate.ddl-auto=create-drop",
+        // 테스트 application.yml의 MySQL8Dialect는 H2가 모르는 "engine=InnoDB"를 붙이므로 H2 방언을 쓴다.
+        "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
         "spring.jpa.show-sql=true"
 })
 @EntityScan(basePackages = "com.campuspolio.domain")
