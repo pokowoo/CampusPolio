@@ -22,7 +22,9 @@
 
 - 외부 호출: Google 공개키(googleapis.com), Gmail SMTP(smtp.gmail.com:587), Claude API(api.anthropic.com), S3, 앱 시작 시 STS(S3Config.checkAwsIdentity)
 
-- AI 리뷰(ProjectReviewService): 코드 파일 최대 20개, 파일당 2만 자를 프롬프트에 넣고 max_tokens 3000으로 호출한다. ClaudeConfig의 RestClient에 타임아웃이 없다.
+- AI 리뷰(ProjectReviewService): 코드 파일 최대 20개(업로드 시 `PROJECT_REVIEW_FILE_LIMIT_EXCEEDED`로 제한), 파일당 2만 자를 프롬프트에 넣고 Claude를 동기로 한 번 호출한다. 체감 처리 시간은 약 20초다. ClaudeConfig의 RestClient에 타임아웃이 없다.
+  - 수정함(2026-12-29, 브랜치 fix/review-max-tokens): `max_tokens` 3000에서 리뷰 JSON이 잘려 `PROJECT_REVIEW_PARSE_ERROR`가 나던 문제. `ClaudeClient.MAX_TOKENS`를 8000으로 올리고, 응답의 `stop_reason`이 `max_tokens`이면 새 오류 `PROJECT_REVIEW_TRUNCATED`를 던지도록 했다. 테스트 `ClaudeClientTest` 3개 추가. 프롬프트의 "전체 응답은 3000자 이내" 문구는 모델에게 하는 안내일 뿐 강제 상한이 아니다.
+  - 참고: `ProjectReviewService`에 `@Transactional(readOnly = true)`가 클래스 단위로 붙어 있어 Claude를 기다리는 동안 DB 연결을 잡고 있다. 계획 4(코드 정리)에서 Claude 호출을 트랜잭션 밖으로 빼는 것을 검토한다.
 
 - 설정: ddl-auto: validate, org.hibernate.SQL: debug
 
@@ -44,17 +46,26 @@
 
 - 작업 순서: 한 번에 많이 바꾸지 않는다. Terraform 기반 인프라(Lambda 제외)를 먼저 만들고, Flyway를 로컬에서 검증한 다음, Lambda를 올린다. Lambda에는 처음에 현재 코드를 그대로 올려 인프라를 검증하고, 코드 수정은 그 뒤에 한다. 순서는 아래 "AI-DLC 진행 계획"을 따른다.
 
-- IaC 우선: 목표가 IaC 학습이므로 Terraform으로 할 수 있는 것은 Terraform으로 만든다(Budgets, IAM Identity Center 사용자·권한 세트·할당 포함).
+- IaC 우선: 목표가 IaC 학습이므로 Terraform으로 할 수 있는 것은 Terraform으로 만든다(Budgets 포함). 사람의 AWS 접근(IAM Identity Center, IAM 사용자)은 Terraform으로 만들지 않는다(아래 "AWS 계정 유형" 참고).
+
+- AWS 계정 유형 (2026-12-29 확정):
+  - 새로운 AWS 경험(소셜 로그인, 프로젝트 단위, 무료 크레딧 100달러)의 프로젝트를 쓴다. 계정 930848659732, 리전 `ap-southeast-2`.
+  - 사람의 접근 권한은 AWS가 관리한다(관리형 IAM, SCP/RCP). 작성자 혼자 쓰므로 IAM Identity Center나 팀 멤버 설정은 하지 않는다.
+  - 로컬 인증은 `aws login --profile campuspolio`로 받는 임시 자격 증명을 쓴다(12시간 유효, 90일까지 브라우저 없이 갱신). 로컬 Terraform도 이 프로필로 실행한다. 확인한 역할은 `AccountFullAccessRole`이다.
+  - 사용자 확인 기준: 계획한 서비스 모두 무료 플랜에서 쓸 수 있다. 서비스가 동작하지 않으면 `aws freetier get-account-plan-state`와 지원 서비스 목록을 확인한다.
+  - 모든 리전 리소스는 `ap-southeast-2`에만 만든다(다른 리전 불가).
+  - 지출 한도와 청구는 AWS Settings에서, Budgets는 Billing and Cost Management에서 관리한다.
 
 - Terraform으로 할 수 없어 콘솔에서 하는 것 (최소한만):
-  - AWS 계정 생성, 루트 계정 MFA 설정
-  - IAM Identity Center 활성화
-  - Terraform을 처음 실행할 첫 관리자 사용자와 권한 세트 생성, `aws sso login`. 이 사용자는 나중에 `terraform import`로 Terraform 관리로 가져온다.
+  - 프로젝트(계정) 생성
+  - `aws login`으로 로컬 자격 증명 받기
 
 - Terraform 비밀값 처리: Terraform 상태 파일에는 리소스 값이 평문으로 남으므로 비밀값을 상태에 넣지 않는다.
   - RDS 비밀번호와 SSM 파라미터 값은 상태에 저장되지 않는 write-only 인수(`password_wo`, `value_wo`)를 쓴다. Terraform 1.11 이상과 이를 지원하는 AWS provider 버전이 필요하므로 적용할 때 확인한다.
   - write-only 인수를 쓸 수 없으면 SSM 파라미터를 자리표시 값으로 만들고 `lifecycle { ignore_changes = [value] }`를 둔 뒤 실제 값은 콘솔이나 CLI로 넣는다.
   - RDS `manage_master_user_password`(Secrets Manager)는 비밀 하나마다 월 요금이 있어 비용 원칙에 따라 쓰지 않는다.
+
+- 리전: `ap-southeast-2`(시드니). 새 AWS 계정(새로운 AWS 경험, 무료 크레딧 100달러)의 크레딧을 쓰려면 이 리전을 써야 해서 골랐다. 레거시는 서울(`ap-northeast-2`)이었다. Vercel → Lambda → RDS 왕복이 서울보다 길어지는 지연 시간은 배움용이라 감수한다. Vercel 함수 리전도 가까운 곳으로 맞출 수 있는지 나중에 확인한다.
 
 - 실행 방식: Lambda Web Adapter를 넣은 컨테이너 이미지(ECR). Dockerfile에 어댑터 COPY 한 줄을 추가하고 버전은 적용할 때 최신으로 확인한다. 메모리 2048MB, 제한 시간 120초, 예약 동시성 5
 
@@ -76,8 +87,7 @@
   - EC2(NAT 인스턴스) 접속은 SSM Session Manager만 쓴다. SSH 키 페어를 만들지 않고 보안 그룹에 22번 인바운드를 두지 않는다.
   - NAT 인스턴스에 `AmazonSSMManagedInstanceCore` 정책이 붙은 인스턴스 프로파일을 연결한다. NAT 인스턴스는 퍼블릭 서브넷에서 인터넷으로 SSM에 연결하므로 SSM용 인터페이스 VPC 엔드포인트는 만들지 않는다.
   - fck-nat AMI(Amazon Linux 2023 기반)에 SSM 에이전트가 들어 있는지 적용할 때 확인한다.
-  - IAM 액세스 키(장기 자격 증명)는 만들지 않는다. 사람은 IAM Identity Center(SSO)로 로그인해 임시 자격 증명을 쓴다(`aws sso login`). 로컬의 Terraform도 SSO 프로필로 실행한다. 콘솔의 Session Manager로 접속해도 된다.
-  - 루트 계정은 MFA를 켜고 액세스 키를 만들지 않는다.
+  - IAM 액세스 키(장기 자격 증명)는 만들지 않는다. 사람은 `aws login --profile campuspolio`의 임시 자격 증명을 쓴다. 로컬의 Terraform도 이 프로필로 실행한다. 콘솔의 Session Manager로 접속해도 된다.
   - GitHub Actions는 OIDC로 인증한다.
   - RDS 접속(스키마 확인 등)은 SSM 포트 포워딩(`AWS-StartPortForwardingSessionToRemoteHost`)으로 NAT 인스턴스를 거쳐 한다. 배스천 서버를 따로 두지 않고 RDS를 공개하지 않는다.
   - NAT 인스턴스가 멈추면 Session Manager 접속도 안 되므로 콘솔에서 재부팅한다.
@@ -131,6 +141,8 @@
 
 - 범위: Lambda 전환(아래 계획 1~6)을 끝낸 뒤 AI 리뷰(`ProjectReviewService`)만 별도 서비스로 나눈다. 다른 도메인은 지금 나누지 않는다.
 
+- 비동기 전환(SQS)은 나중에 한다: 분리할 때 API → SQS 리뷰 큐 → 리뷰 Lambda → Claude 순서의 비동기 방식으로 바꾼다. 프론트는 "요청 → 진행 중 → 결과 조회(폴링)" 흐름으로 바뀌고, 리뷰 상태(대기, 진행 중, 완료, 실패)는 기존 RDS 테이블에 둔다. 실패한 작업은 DLQ로 보낸다. 지금은 처리 시간이 약 20초로 Lambda 제한 시간(120초) 안에 들어오므로 동기 방식을 유지한다. 워크숍 예제의 Lambda MicroVM은 리뷰가 코드를 읽기만 하므로 쓰지 않는다. 나중에 리뷰가 사용자의 코드를 실제로 빌드·실행하게 되면 MicroVM을 검토한다. Claude API 대신 Amazon Bedrock(Converse API)을 쓰면 `CLAUDE_API_KEY`가 필요 없어지므로 분리할 때 함께 검토한다(시드니 리전 모델 지원 확인 필요).
+
 - AI 리뷰를 고른 이유: 처리 시간이 길어(Claude API 호출) 따로 떼어 낼 이유가 분명하다. 다른 도메인과 얼마나 엮여 있는지(프로젝트, 프로젝트 파일, S3 접근 등)는 그때 코드를 확인해 분리 범위를 정한다.
 
 - 인프라 쪽 방향: Terraform app 모듈을 재사용해 서비스용 Lambda와 Function URL을 하나 더 만든다. 프론트의 Vercel rewrite(프론트 저장소 `next.config.ts`)에 리뷰 경로 규칙을 추가해 그 서비스로 보낸다. VPC, NAT 인스턴스, SSM 접속 방식은 함께 쓴다.
@@ -147,7 +159,7 @@
 
 ## AI-DLC 진행 계획 (변경 하나당 intent 하나)
 
-1. Terraform 기반 인프라 (Lambda 제외): infra 스코프. 상태 버킷(bootstrap), Budgets, VPC와 서브넷, NAT 인스턴스(SSM 인스턴스 프로파일), S3 게이트웨이 엔드포인트, RDS, S3 버킷, SSM 파라미터, IAM Identity Center 사용자·권한. 모듈별로 나눠 apply하고 확인한다.
+1. Terraform 기반 인프라 (Lambda 제외): infra 스코프. 상태 버킷(bootstrap), Budgets, VPC와 서브넷, NAT 인스턴스(SSM 인스턴스 프로파일), S3 게이트웨이 엔드포인트, RDS, S3 버킷, SSM 파라미터. 모듈별로 나눠 apply하고 확인한다.
 
 2. Flyway 도입: express 스코프. `V1__init.sql`(기준: `db-schema.md`)을 만들고 로컬 MySQL에서 Flyway 적용과 `ddl-auto: validate` 시작을 확인한다. AWS 없이 검증한다.
 
