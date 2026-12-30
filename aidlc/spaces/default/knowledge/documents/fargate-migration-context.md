@@ -112,7 +112,18 @@
 
 - IaC 우선: 목표가 IaC 학습이므로 Terraform으로 할 수 있는 것은 Terraform으로 만든다(Budgets 포함). 사람의 AWS 접근(IAM Identity Center, IAM 사용자)은 Terraform으로 만들지 않는다(아래 "AWS 계정 유형" 참고).
 
-- Terraform 작성 기준: HashiCorp Style Guide와 AWS Prescriptive Guidance(Terraform AWS Provider best practices)를 따른다. 기능 단위 모듈로 나누고, 루트 모듈이 모듈을 연결한다. 출력은 리소스 속성에서 만든다. `depends_on`은 숨은 의존성에만 주석과 함께 쓴다.
+- Terraform 작성 기준 (2026-12-30 확정, 근거: HashiCorp Style Guide, AWS Prescriptive Guidance "Terraform AWS Provider best practices"):
+  - 구조: 기능 단위 모듈로 나누고, 루트 모듈이 모듈을 연결한다. 출력은 리소스 속성에서 만든다. `depends_on`은 숨은 의존성에만 주석과 함께 쓴다.
+  - 모듈은 모두 직접 작성한다(학습 목표). 공개 모듈(`terraform-aws-modules` 등)은 쓰지 않는다.
+  - 버전 고정: `required_version`은 1.11 이상(write-only 인수 때문), AWS provider는 `~>`로 메이저 버전을 고정한다. `.terraform.lock.hcl`은 커밋하고, 로컬(Windows)과 CI(Linux) 해시를 모두 담는다(`terraform providers lock -platform=windows_amd64 -platform=linux_amd64`).
+  - 파일 구성: 모듈마다 `main.tf`, `variables.tf`, `outputs.tf`, `versions.tf`, README. provider와 backend는 루트 모듈에만 둔다.
+  - 변수: 모든 변수에 type과 description, 필요하면 validation. 민감한 값은 `sensitive = true`. 환경마다 다른 값은 `*.tfvars`로 넣고, `*.tfvars`는 커밋하지 않으며 `*.tfvars.example`만 커밋한다.
+  - 태그: provider `default_tags`에 Project, Environment, ManagedBy, Layer(foundation, runtime)를 넣고, 리소스에는 Name만 붙인다.
+  - 이름과 반복: snake_case, 리소스 이름에 리소스 타입을 반복하지 않는다. 이름 있는 여러 리소스는 `count` 대신 `for_each`.
+  - 하드코딩 금지: 계정 ID, ARN, AMI ID는 data source(`aws_caller_identity`, `aws_ami` 등)로 읽는다. IAM 정책은 `aws_iam_policy_document`로 쓴다.
+  - 보안 기본값: S3, Aurora, state 버킷 암호화, S3 퍼블릭 접근 차단, 최소 권한 IAM, 보안 그룹은 필요한 출처만
+  - 검사: `terraform fmt -check`, `terraform validate`, TFLint(AWS 규칙 플러그인), Trivy 설정 검사(`trivy config`, 예전 tfsec이 Trivy에 합쳐졌다). intent 1부터 로컬에서 돌리고, intent 9부터 CI(PR)에서도 돌린다.
+  - plan과 apply: plan 결과는 PR에 남기고, apply와 destroy는 사람이 plan을 확인한 뒤 직접 실행한다.
 
 - AWS 계정 유형 (2026-12-29 확정):
   - 새로운 AWS 경험(소셜 로그인, 프로젝트 단위, 무료 크레딧 100달러)의 프로젝트를 쓴다. 계정 930848659732, 리전 `ap-southeast-2`.
@@ -144,7 +155,7 @@
   - 실행 층을 다시 apply할 때 ECS 서비스는 Task Definition 패밀리의 최신 ACTIVE 리비전을 읽어 쓴다. Terraform이 처음 만든 리비전을 쓰면 CI/CD가 올린 최신 이미지가 아니라 예전 이미지로 되돌아간다.
 
 - 실행 방식 (메인 API): ECS Fargate 서비스. 지금 Dockerfile의 이미지를 ECR에 올려 그대로 쓴다.
-  - Task 크기: ARM64(Graviton), 0.5 vCPU, 메모리 1GB. 이미지는 ARM64로 빌드해야 한다(로컬은 buildx, GitHub Actions는 ARM 러너나 buildx).
+  - Task 크기: ARM64(Graviton), 0.5 vCPU, 메모리 1GB. 이미지는 arm64와 amd64를 함께 담은 멀티 아키텍처 이미지로 빌드한다(아래 "컨테이너 이미지").
   - 용량: Fargate Spot. Task가 하나라서 Spot이 회수되면 새 Task가 뜰 때까지 서비스가 멈춘다. 개발할 때만 쓰므로 감수한다(상시 운영으로 바꿀 때 다시 정한다). 회수 전에 2분 경고(SIGTERM)가 오므로 Spring Boot graceful shutdown을 켠다. Spot 가격은 적용할 때 확인한다.
   - Task 수: 실행 층이 있는 동안 1개. 실행 층을 destroy하면 ECS 서비스가 없어진다. 이전 결정("데모가 없을 때 desired count 0")은 실행 층 destroy로 바꿨다.
   - 배치: 프라이빗 서브넷, 퍼블릭 IP 없음. 나가는 트래픽은 NAT 인스턴스를 거친다.
@@ -259,7 +270,32 @@
 
 - 운영 환경: 단일 환경이면 충분하다. dev와 prod를 나누지 않는다. "항상 열린 사이트를 두면서 동시에 개발도 해야 할 때"가 오면 그때 나눈다.
 
-- CI/CD: GitHub Actions를 유지한다. OIDC 인증, ARM64 이미지 빌드와 ECR push, 새 Task Definition 리비전 등록, 실행 층이 떠 있으면 ECS 서비스 배포, 워커 Lambda 코드 갱신, terraform plan
+- CI/CD: GitHub Actions를 유지한다. OIDC 인증, 멀티 아키텍처 이미지 빌드, Trivy 검사를 통과한 이미지만 ECR push, 새 Task Definition 리비전 등록, 실행 층이 떠 있으면 ECS 서비스 배포, 워커 Lambda 코드 갱신, Terraform 검사와 terraform plan
+  - 서드파티 액션(예: Trivy 액션)은 태그가 아니라 커밋 SHA로 고정한다(공급망 공격 대비).
+  - 저장소(pokowoo/CampusPolio)는 공개 저장소다(2026-12-30 확인). 그래서 GitHub의 ARM 러너(`ubuntu-24.04-arm`)와 SARIF 코드 스캐닝 보고서를 무료로 쓸 수 있다(적용할 때 확인).
+
+- 컨테이너 이미지 (2026-12-30 확정):
+  - 다단계 빌드: 빌드 단계와 런타임 단계를 나눈다.
+    - 빌드 단계: `eclipse-temurin:21-jdk-alpine`에서 Gradle wrapper로 `bootJar`를 만든다. 의존성을 먼저 받아 레이어 캐시를 쓴다. 테스트는 CI에서 따로 돌리고 이미지 빌드에서는 건너뛴다. Spring Boot 레이어 추출(`java -Djarmode=tools -jar app.jar extract --layers`)로 의존성과 앱 코드를 다른 레이어로 나눈다.
+    - 빌드 단계는 빌드하는 쪽 CPU에서 네이티브로 돌린다(`FROM --platform=$BUILDPLATFORM ... AS build`). Java 바이트코드는 아키텍처와 상관이 없어 Gradle 빌드는 한 번만 한다.
+    - 런타임 단계: `eclipse-temurin:21-jre-alpine`(JRE만, musl 기반). 빌드 단계의 결과 파일만 복사한다. root가 아닌 사용자로 실행하고, 사용자는 `RUN adduser` 없이 숫자 UID(예: `USER 10001`)로 지정해 에뮬레이션이 필요한 `RUN`을 두지 않는다. 컨테이너 메모리에 맞추는 JVM 옵션을 둔다(예: `-XX:MaxRAMPercentage=75`).
+    - `.dockerignore`로 `build/`, `.git`, 문서 등을 빌드 컨텍스트에서 뺀다.
+  - 베이스 이미지 확인: `eclipse-temurin:21-jre-alpine`과 `21-jdk-alpine`은 `linux/amd64`, `linux/arm64`를 제공한다(2026-12-30 Docker Hub 레지스트리 API로 확인).
+  - 멀티 아키텍처: arm64와 amd64를 한 태그(이미지 인덱스)로 올린다.
+    - 고른 이유: 로컬 PC(Windows x86_64)에서 같은 태그를 에뮬레이션 없이 띄울 수 있다. ARM64에서 문제가 생기면 이미지를 다시 빌드하지 않고 Task Definition의 CPU 아키텍처만 바꿔 x86으로 되돌릴 수 있다. buildx와 멀티 플랫폼 이미지를 학습한다.
+    - 치르는 것: Trivy 검사를 플랫폼마다 한다. 멀티 플랫폼 이미지는 로컬 Docker에 한 번에 올리기 어려워 "검사 뒤 push"를 지키려면 플랫폼별 OCI 아카이브로 내보내 검사하는 단계가 하나 더 생긴다(방법은 intent 9에서 정한다). ECR 저장 용량이 두 배가 되지만 월 몇 센트 수준이다.
+  - 헬스 체크: Alpine에는 셸이 있다. 컨테이너 헬스 체크에 쓸 도구(`wget`은 BusyBox에 있음, curl은 없을 수 있음)는 intent 4에서 확인한다.
+  - 로컬 도구: Docker Desktop을 설치한다(개인 사용 무료, Windows는 WSL 2 필요). 로컬에서 이미지 빌드, Trivy 검사, 컨테이너 실행을 한다.
+
+- 취약점 검사 (Trivy, 2026-12-30 확정):
+  - 실패 기준: 고칠 수 있는 CRITICAL·HIGH가 있으면 실패한다(`trivy image --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1`). 아키텍처마다 검사한다(`--platform linux/arm64`, `--platform linux/amd64`).
+  - `--ignore-unfixed`는 수정 버전이 없는 취약점을 결과에서 빼는 옵션이라 그 자체로 검사를 강화하지 않는다. 조치할 수 있는 것으로 실패 기준을 좁혀 빌드가 계속 막히지 않게 하는 용도다. 고칠 수 없는 취약점도 이미지 안에 있으므로 보이게 남긴다.
+  - 전체 보고서: 고칠 수 없는 것을 포함한 전체 결과는 실패 없이 SARIF로 GitHub Security 탭(코드 스캐닝)에 올린다.
+  - 설정 검사: `trivy config`로 Terraform과 Dockerfile을 검사한다.
+  - 예외: `.trivyignore`에 CVE ID, 사유, 다시 볼 날짜를 적는다. 사유 없는 예외는 두지 않는다.
+  - 순서: 이미지를 빌드하고 검사한 뒤 통과한 이미지만 ECR에 push한다. 검사하지 않은 이미지는 ECR에 올리지 않는다.
+  - Trivy 취약점 DB는 CI에서 캐시한다.
+  - 적용 시점: 로컬 검사는 intent 6(첫 배포) 전, CI 실패 기준은 intent 9.
 
 ## 비용 원칙
 
@@ -342,7 +378,9 @@
    - PR #23 리뷰의 비차단 제안 두 개를 함께 반영한다: `ErrorCode`의 "프론트는 INPUT_TOO_LARGE와 TRUNCATED를 같은 안내로 처리한다" 주석을 "프론트에 그렇게 처리하도록 요청했다"로 고친다. `request-id` 헤더가 없는 응답의 로그 테스트를 추가한다.
    - 프론트 저장소 변경: 리뷰 요청 뒤 "진행 중 → 결과 조회(폴링)" 흐름으로 바꾼다. 프론트 저장소에서 한다.
 
-4. 워크플로 (intent 9): 기존 세 워크플로(폐쇄한 계정 역할, SSH 배포)를 지우고 새로 만든다.
+4. 워크플로 (intent 9): 기존 세 워크플로(폐쇄한 계정 역할, SSH 배포)를 지우고 새로 만든다. Terraform 검사, 멀티 아키텍처 이미지 빌드, Trivy 실패 기준과 SARIF 보고서, 검사 통과 뒤 ECR push를 넣는다.
+
+5. Dockerfile (intent 6, 첫 배포 전): 지금 Dockerfile(`eclipse-temurin:21-jre`에 미리 빌드한 jar 복사)을 다단계 빌드로 바꾸고 `.dockerignore`를 추가한다(위 "컨테이너 이미지"). 로컬에서 멀티 아키텍처로 빌드하고 Trivy로 검사한다.
 
 ## 알려진 위험과 나중에 할 일
 
@@ -392,10 +430,19 @@
 - Redis 세션 설정 때문에 지금 코드가 Redis 없이 시작하지 못하는지
 - Bedrock 시드니 리전 Claude 모델 지원
 - 무료 플랜 크레딧 조건과 남은 크레딧
+- GitHub ARM 러너(`ubuntu-24.04-arm`)와 SARIF 코드 스캐닝이 공개 저장소에서 무료인지
+- Alpine 런타임 이미지에 컨테이너 헬스 체크 도구가 있는지, Gradle wrapper가 Alpine JDK 이미지에서 도는지
+- 멀티 플랫폼 이미지를 push 전에 플랫폼별로 검사하는 방법(OCI 아카이브 등)
+
+## 시작 전에 로컬에 설치할 것
+
+- Terraform 1.11 이상, Session Manager 플러그인, TFLint(AWS 규칙 플러그인), Trivy
+- Docker Desktop(WSL 2 포함, buildx 사용)
+- `.gitignore`에 `*.tfstate`, `*.tfvars`, `.terraform/` 추가
 
 ## AI-DLC 진행 계획 (변경 하나당 intent 하나)
 
-1. 기반 층 1: infra 스코프. bootstrap(state 버킷), Budgets, VPC와 서브넷, S3·DynamoDB 게이트웨이 엔드포인트, 파일 S3 버킷, ECR, SSM 파라미터. 실행 층 뼈대(NAT 인스턴스와 기본 경로만). 확인: Session Manager로 NAT 인스턴스 접속, 실행 층 apply와 destroy를 한 번씩 해 본다.
+1. 기반 층 1: infra 스코프. bootstrap(state 버킷), Budgets, VPC와 서브넷, S3·DynamoDB 게이트웨이 엔드포인트, 파일 S3 버킷, ECR, SSM 파라미터. 실행 층 뼈대(NAT 인스턴스와 기본 경로만). Terraform 작성 기준(버전 고정, lock 파일, 태그, 파일 구성)과 로컬 검사(fmt, validate, TFLint, `trivy config`)를 이 단계부터 적용한다. 확인: 로컬 검사 통과, Session Manager로 NAT 인스턴스 접속, 실행 층 apply와 destroy를 한 번씩 해 본다.
 
 2. 기반 층 2: infra 스코프. Aurora MySQL Serverless v2(최소 0, 최대 2 ACU, 대기 300초, `wait_timeout`, `require_secure_transport`). 확인: 포트 포워딩으로 접속, 연결을 끊은 뒤 일시 중지 이벤트 확인.
 
@@ -405,16 +452,16 @@
 
 5. 진입점과 DNS: infra 스코프. Route 53 위임 호스팅 영역, 가비아 NS 위임(콘솔, 한 번), ACM 인증서, API Gateway HTTP API 커스텀 도메인, VPC Link, Cloud Map. 확인: `https://api.<도메인>`이 503으로 응답한다(Task 없음).
 
-6. Fargate 배포: infra 스코프. 기반 층에 ECS 클러스터·Task Definition·IAM 역할·로그 그룹, 실행 층에 ECS 서비스. ARM64 이미지로 첫 배포(새 Aurora에 Flyway V1 적용), Vercel `NEXT_PUBLIC_API_BASE_URL`을 `https://api.<도메인>`으로 설정. 확인: 사이트에서 로그인과 조회
+6. Fargate 배포: infra 스코프. Dockerfile 다단계 빌드와 `.dockerignore`(위 "Fargate로 바꾸면서 고칠 코드" 5번), 로컬 멀티 아키텍처 빌드와 Trivy 검사. 기반 층에 ECS 클러스터·Task Definition·IAM 역할·로그 그룹, 실행 층에 ECS 서비스. 검사를 통과한 이미지로 첫 배포(새 Aurora에 Flyway V1 적용), Vercel `NEXT_PUBLIC_API_BASE_URL`을 `https://api.<도메인>`으로 설정. 확인: Trivy 검사 통과, 사이트에서 로그인과 조회
 
 7. AI 리뷰 비동기 전환(위 3번, 프론트 저장소 변경 포함): SQS와 DLQ, DynamoDB, 워커 Lambda, 메인 API 202와 조회 API. compose로 단계 구성. 확인: 리뷰 요청 뒤 폴링으로 결과 확인
 
 8. presigned 업로드 전환(위 1번, 프론트 저장소 변경 포함): compose로 단계 구성. 확인: 100MB 이미지 업로드
 
-9. CI/CD 전환(위 4번): infra 스코프. GitHub Actions OIDC로 ARM64 이미지 ECR push, Task Definition 등록, ECS 배포, 워커 Lambda 코드 갱신, terraform plan. 확인: main-v2 push로 배포
+9. CI/CD 전환(위 4번): infra 스코프. GitHub Actions OIDC, Terraform 검사와 terraform plan(PR), 멀티 아키텍처 이미지 빌드, 플랫폼별 Trivy 검사(실패 기준과 SARIF 보고서), 통과한 이미지만 ECR push, Task Definition 등록, ECS 배포, 워커 Lambda 코드 갱신. 확인: 취약점이 있는 이미지가 막히는지, main-v2 push로 배포
 
 나중: 상시 운영 전환. 위 "상시 운영으로 바꿀 때 다시 정할 것"을 정한다. 스코프는 그때 compose로 정한다.
 
 intent 7과 8의 순서는 바꿀 수 있다. 둘 다 API Gateway 제한(30초, 10MB) 때문에 필요하고 둘 다 프론트 저장소 변경이 함께 간다.
 
-Practices Discovery에서 정할 내용: 통합 브랜치 main-v2, 기존 JUnit 테스트 유지, IaC 도구 Terraform(HashiCorp Style Guide, AWS Prescriptive Guidance), 배포는 GitHub Actions
+Practices Discovery에서 정할 내용: 통합 브랜치 main-v2, 기존 JUnit 테스트 유지, IaC 도구 Terraform(HashiCorp Style Guide, AWS Prescriptive Guidance, 모듈 직접 작성, fmt·validate·TFLint·`trivy config` 검사), 배포는 GitHub Actions, 컨테이너는 다단계 빌드와 멀티 아키텍처, 취약점 검사는 Trivy(고칠 수 있는 CRITICAL·HIGH에서 실패, 전체 결과는 SARIF 보고서)

@@ -14,7 +14,7 @@
 - 운영 방식: Terraform을 두 층으로 나눈다. 기반 층은 항상 유지하고, 실행 층(NAT 인스턴스, ECS 서비스)은 개발할 때만 apply하고 끝나면 destroy한다. 지금은 한 달에 약 100시간 켠다. 나중에 취업 준비를 시작하면 실행 층을 계속 두어 상시 운영한다.
 - 진입점은 API Gateway HTTP API와 리전 커스텀 도메인 `api.<도메인>`이다. VPC Link와 Cloud Map으로 프라이빗 서브넷의 Fargate Task에 연결한다. 로드 밸런서는 두지 않는다. 진입점과 DNS는 기반 층에 있어 바뀌지 않는다.
 - DNS: `api` 서브도메인만 가비아에서 Route 53 호스팅 영역으로 위임한다. 나머지 레코드는 가비아에 있다.
-- 메인 API는 지금 Dockerfile의 Spring Boot 이미지를 ECS Fargate(ARM64, 0.5 vCPU, 1GB, Fargate Spot)에서 실행한다.
+- 메인 API는 Spring Boot 이미지를 ECS Fargate(ARM64, 0.5 vCPU, 1GB, Fargate Spot)에서 실행한다. 이미지는 다단계 빌드(빌드 단계 `eclipse-temurin:21-jdk-alpine`, 런타임 단계 `eclipse-temurin:21-jre-alpine`, non-root)로 만들고, arm64와 amd64를 함께 담은 멀티 아키텍처 이미지로 올린다. Trivy 검사를 통과한 이미지만 ECR에 올라간다.
 - DB는 Aurora MySQL Serverless v2(최소 0 ACU 자동 일시 중지, 최대 2 ACU, TLS 필수)다.
 - AI 리뷰는 비동기다. 메인 API가 SQS에 작업을 넣고, VPC 밖의 워커 Lambda(Java 21)가 Claude를 호출해 결과를 DynamoDB에 저장한다.
 - 파일 업로드는 presigned PUT URL로 브라우저가 S3에 직접 올린다.
@@ -166,7 +166,11 @@ flowchart LR
 flowchart LR
   dev["개발자"] --> gh["GitHub<br/>(main-v2)"]
   gh --> gha["GitHub Actions"]
-  gha -->|"OIDC 인증 후 ARM64 이미지 push"| ecr["Amazon ECR"]
+  gha -->|"Terraform 검사 (fmt, validate, TFLint, trivy config)"| tfcheck["검사 결과"]
+  gha -->|"멀티 아키텍처 빌드 (arm64, amd64)"| img["이미지"]
+  img -->|"플랫폼별 Trivy 검사"| trivy["Trivy<br/>고칠 수 있는 CRITICAL·HIGH면 실패"]
+  trivy -.->|"전체 결과 SARIF"| sec["GitHub Security 탭"]
+  trivy -->|"통과한 이미지만 OIDC 인증 후 push"| ecr["Amazon ECR"]
   gha -->|"새 Task Definition 리비전 등록"| taskdef["Task Definition"]
   gha -->|"실행 층이 떠 있으면 배포"| ecs["ECS 서비스"]
   gha -->|"워커 코드 갱신"| worker["워커 Lambda"]
@@ -207,11 +211,14 @@ GitHub Actions 배포는 계획의 마지막 단계(intent 9)에서 만든다. �
 
 ### 배포 흐름
 
-1. GitHub Actions가 OIDC로 AWS에 인증한다. 장기 액세스 키를 쓰지 않는다.
-2. ARM64 이미지를 빌드해 ECR에 push하고 새 Task Definition 리비전을 등록한다.
-3. 실행 층이 떠 있으면 ECS 서비스를 새 리비전으로 배포한다. 떠 있지 않으면 다음에 실행 층을 apply할 때 최신 리비전으로 뜬다.
-4. 워커 Lambda 코드를 갱신한다.
-5. 인프라 변경은 GitHub Actions가 `terraform plan`까지만 한다. `terraform apply`와 `destroy`는 사람이 plan을 확인한 뒤 직접 실행한다.
+1. GitHub Actions가 OIDC로 AWS에 인증한다. 장기 액세스 키를 쓰지 않는다. 서드파티 액션은 커밋 SHA로 고정한다.
+2. Terraform 코드를 검사한다(`terraform fmt -check`, `terraform validate`, TFLint, `trivy config`). Dockerfile도 `trivy config`로 검사한다.
+3. 멀티 아키텍처 이미지(arm64, amd64)를 빌드한다. 빌드 단계는 러너 CPU에서 네이티브로 돌고, 런타임 단계는 파일만 복사한다.
+4. 플랫폼마다 Trivy로 검사한다. 고칠 수 있는 CRITICAL·HIGH가 있으면 실패하고(`--ignore-unfixed --exit-code 1`), 고칠 수 없는 것까지 포함한 전체 결과는 SARIF로 GitHub Security 탭에 올린다. 예외는 `.trivyignore`에 사유와 다시 볼 날짜와 함께 적는다.
+5. 검사를 통과한 이미지만 ECR에 push하고 새 Task Definition 리비전을 등록한다.
+6. 실행 층이 떠 있으면 ECS 서비스를 새 리비전으로 배포한다. 떠 있지 않으면 다음에 실행 층을 apply할 때 최신 리비전으로 뜬다.
+7. 워커 Lambda 코드를 갱신한다.
+8. 인프라 변경은 GitHub Actions가 `terraform plan`까지만 한다. `terraform apply`와 `destroy`는 사람이 plan을 확인한 뒤 직접 실행한다.
 
 ### 운영: 켜고 끄기
 
@@ -235,7 +242,7 @@ GitHub Actions 배포는 계획의 마지막 단계(intent 9)에서 만든다. �
 | AWS Cloud Map | 기반 | Task 주소 찾기 | ECS 서비스가 SRV 레코드로 등록 |
 | ECS 클러스터, Task Definition, IAM 역할, 로그 그룹 | 기반 | 컨테이너 실행 기반 | Task Definition은 CI/CD가 리비전을 올린다 |
 | ECS 서비스 (Fargate) | 실행 | Spring Boot 메인 API 실행 | ARM64, 0.5 vCPU, 1GB, Fargate Spot, Task 1개, 최신 Task Definition 리비전 사용 |
-| Amazon ECR | 기반 | 컨테이너 이미지 저장소 | ARM64 이미지 |
+| Amazon ECR | 기반 | 컨테이너 이미지 저장소 | 멀티 아키텍처 이미지(arm64, amd64), Trivy 검사를 통과한 이미지만 push |
 | VPC, 서브넷, 라우팅 테이블 | 기반 | 네트워크 | 프라이빗 서브넷에 Task, Aurora, VPC Link |
 | NAT 인스턴스와 기본 경로 | 실행 | 외부 API, ECR, CloudWatch Logs, SSM, SQS 경로, SSM 접속 및 Aurora 포트 포워딩 경유지 | t4g.nano, fck-nat (NAT Gateway는 비용 때문에 쓰지 않는다), SSM 인스턴스 프로파일, 키 페어 없음 |
 | `aws login` (campuspolio 프로필) | - | 사람의 AWS 접근 (임시 자격 증명) | AWS 관리형 IAM, IAM 액세스 키는 만들지 않는다 |
@@ -283,7 +290,15 @@ modules/
 ```
 
 - 위 모듈 이름과 안의 리소스는 예상 배치다. 최종 배치는 각 intent에서 정한다. `ecs-service`처럼 두 층에 걸치는 것은 모듈을 둘로 나눌지 intent 6에서 정한다.
-- 작성 기준: HashiCorp Style Guide와 AWS Prescriptive Guidance(Terraform AWS Provider best practices). 기능 단위 모듈, 루트 모듈이 모듈을 연결, 출력은 리소스 속성에서 만든다, `depends_on`은 숨은 의존성에만 주석과 함께 쓴다.
+- 작성 기준: HashiCorp Style Guide와 AWS Prescriptive Guidance(Terraform AWS Provider best practices). 세부 내용은 `fargate-migration-context.md`의 "Terraform 작성 기준"에 있다.
+  - 기능 단위 모듈, 루트 모듈이 모듈을 연결, 출력은 리소스 속성에서 만든다, `depends_on`은 숨은 의존성에만 주석과 함께 쓴다.
+  - 모듈은 모두 직접 작성한다(공개 모듈을 쓰지 않는다).
+  - 모듈마다 `main.tf`, `variables.tf`, `outputs.tf`, `versions.tf`, README. provider와 backend는 루트 모듈에만 둔다.
+  - `required_version` 1.11 이상, AWS provider `~>` 고정, `.terraform.lock.hcl` 커밋(Windows와 Linux 해시)
+  - 변수는 type, description, validation, 필요하면 `sensitive`. `*.tfvars.example`만 커밋한다.
+  - provider `default_tags`(Project, Environment, ManagedBy, Layer), 리소스에는 Name만
+  - snake_case, `for_each`, 계정 ID·ARN·AMI ID는 data source, IAM은 `aws_iam_policy_document`
+  - 검사: `terraform fmt -check`, `terraform validate`, TFLint(AWS 규칙 플러그인), `trivy config`. intent 1부터 로컬, intent 9부터 CI(PR)
 - IaC 우선: 목표가 IaC 학습이므로 Terraform으로 할 수 있는 것은 Terraform으로 만든다(Budgets 포함). 사람의 AWS 접근은 AWS가 관리하므로 Terraform 대상이 아니다.
 - Terraform provider는 `campuspolio` 프로필과 `ap-southeast-2` 리전을 쓴다. 모든 리전 리소스는 이 리전에만 만든다.
 - 상태: S3 백엔드, `use_lockfile = true`. 상태 버킷은 bootstrap에서 만들고 버전 관리, 서버 측 암호화, 퍼블릭 접근 차단을 켠다. 기반 층과 실행 층은 state 키를 따로 둔다.
@@ -314,15 +329,15 @@ Terraform 상태 파일에는 리소스 값이 평문으로 남으므로 비밀�
 
 | 단계 (intent) | 이 구조에서 갖춰지는 것 |
 |---|---|
-| 1. 기반 층 1 (infra) | 상태 버킷(bootstrap), Budgets, VPC, 서브넷, 라우팅 테이블, S3·DynamoDB 게이트웨이 엔드포인트, 파일 S3 버킷, ECR, SSM 파라미터. 실행 층 뼈대(NAT 인스턴스와 기본 경로). Session Manager 접속과 실행 층 apply·destroy 확인 |
+| 1. 기반 층 1 (infra) | 상태 버킷(bootstrap), Budgets, VPC, 서브넷, 라우팅 테이블, S3·DynamoDB 게이트웨이 엔드포인트, 파일 S3 버킷, ECR, SSM 파라미터. 실행 층 뼈대(NAT 인스턴스와 기본 경로). Terraform 작성 기준과 로컬 검사(fmt, validate, TFLint, `trivy config`) 적용. Session Manager 접속과 실행 층 apply·destroy 확인 |
 | 2. 기반 층 2 (infra) | Aurora Serverless v2(최소 0, 최대 2 ACU, 대기 300초, `wait_timeout`, TLS 필수). 포트 포워딩 접속과 일시 중지 이벤트 확인 |
 | 3. Flyway 도입 (express) | `V1__init.sql` 작성(기준: `db-schema.md`), 로컬 MySQL 8.0에서 Flyway 적용과 `ddl-auto: validate` 시작 확인. AWS 없이 검증 |
 | 4. 코드 정리 (refactor) | Redis와 STS 제거, S3 리전 설정화, DB TLS, Hikari를 Aurora 일시 중지 기준으로 변경, DB를 건드리지 않는 헬스 체크 경로, graceful shutdown, SQL 로그 수준, 운영 Swagger |
 | 5. 진입점과 DNS (infra) | Route 53 위임 호스팅 영역, 가비아 NS 위임, ACM 인증서, API Gateway HTTP API 커스텀 도메인, VPC Link, Cloud Map. `https://api.<도메인>`이 503으로 응답하는지 확인 |
-| 6. Fargate 배포 (infra) | ECS 클러스터·Task Definition·IAM 역할·로그 그룹(기반 층), ECS 서비스(실행 층), ARM64 이미지로 첫 배포(새 Aurora에 Flyway V1 적용), Vercel `NEXT_PUBLIC_API_BASE_URL` 설정 |
+| 6. Fargate 배포 (infra) | Dockerfile 다단계 빌드와 `.dockerignore`, 로컬 멀티 아키텍처 빌드와 Trivy 검사, ECS 클러스터·Task Definition·IAM 역할·로그 그룹(기반 층), ECS 서비스(실행 층), 검사를 통과한 이미지로 첫 배포(새 Aurora에 Flyway V1 적용), Vercel `NEXT_PUBLIC_API_BASE_URL` 설정 |
 | 7. AI 리뷰 비동기 전환 (compose) | SQS와 DLQ, DynamoDB, 워커 Lambda, 메인 API 202와 조회 API, Claude 타임아웃. 프론트 저장소의 폴링 변경도 필요하다(프론트 저장소에서 작업) |
 | 8. presigned 업로드 전환 (compose) | presigned PUT 업로드와 완료 API, S3 버킷 CORS. 프론트 저장소의 `request-project-file-upload.ts` 변경도 필요하다(프론트 저장소에서 작업) |
-| 9. CI/CD 전환 (infra) | GitHub Actions OIDC, ARM64 이미지 ECR push, Task Definition 등록, ECS 배포, 워커 Lambda 코드 갱신, terraform plan |
+| 9. CI/CD 전환 (infra) | GitHub Actions OIDC, Terraform 검사와 terraform plan(PR), 멀티 아키텍처 이미지 빌드, 플랫폼별 Trivy 검사(실패 기준과 SARIF 보고서), 통과한 이미지만 ECR push, Task Definition 등록, ECS 배포, 워커 Lambda 코드 갱신 |
 | 나중. 상시 운영 전환 (compose) | Spot 유지 여부, Aurora와 RDS 비교, 봇 요청 대응, 연결 대상을 Lambda로 바꿀지 정한 뒤 실행 층을 계속 둔다 |
 
 intent 6부터 7, 8까지는 API Gateway 제한 때문에 동기 AI 리뷰가 30초를 넘으면 실패하고, 10MB를 넘는 업로드가 실패한다. intent 7과 8의 순서는 바꿀 수 있다.
@@ -335,4 +350,6 @@ intent 6부터 7, 8까지는 API Gateway 제한 때문에 동기 AI 리뷰가 30
 - SQS 최대 수신 횟수, 워커 제한 시간, 가시성 제한 시간 (intent 7)
 - 꺼져 있을 때 프론트 안내 (프론트 저장소)
 - 상시 운영으로 바꿀 때 다시 정할 것 (`fargate-migration-context.md`)
-- 적용할 때 확인: 0 ACU를 지원하는 Aurora MySQL 엔진 버전, Terraform과 AWS provider 버전(write-only 인수와 Serverless v2 0 ACU 설정 지원 포함), Fargate Spot 가격, Cloud Map 네임스페이스와 VPC Link 요금, 가비아 서브도메인 NS 레코드 지원, fck-nat AMI의 SSM 에이전트
+- 멀티 플랫폼 이미지를 push 전에 플랫폼별로 검사하는 방법(OCI 아카이브 등) (intent 9)
+- Alpine 런타임 이미지의 컨테이너 헬스 체크 도구 (intent 4)
+- 적용할 때 확인: GitHub ARM 러너와 SARIF 코드 스캐닝의 공개 저장소 무료 여부, 0 ACU를 지원하는 Aurora MySQL 엔진 버전, Terraform과 AWS provider 버전(write-only 인수와 Serverless v2 0 ACU 설정 지원 포함), Fargate Spot 가격, Cloud Map 네임스페이스와 VPC Link 요금, 가비아 서브도메인 NS 레코드 지원, fck-nat AMI의 SSM 에이전트
