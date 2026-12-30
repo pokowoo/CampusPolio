@@ -7,6 +7,8 @@ import com.campuspolio.domain.profile.dto.ProfileResponse;
 import com.campuspolio.domain.profile.dto.ProfileUpdateRequest;
 import com.campuspolio.domain.profile.dto.ProfileUpdateResponse;
 import com.campuspolio.domain.profile.service.ProfileService;
+import com.campuspolio.domain.user.entity.User;
+import com.campuspolio.domain.user.repository.UserRepository;
 import com.campuspolio.global.config.SecurityConfig;
 import com.campuspolio.global.config.WebConfig;
 import com.campuspolio.global.exception.CustomException;
@@ -31,9 +33,11 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.LocalDateTime;
+import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -63,21 +67,36 @@ class ProfileControllerTest {
     @MockitoBean
     private JwtProvider jwtProvider;
 
+    // JwtAuthenticationFilter가 탈퇴 사용자 확인에 UserRepository를 쓴다.
+    @MockitoBean
+    private UserRepository userRepository;
+
     /**
      * JWT 인증 쿠키 생성
      *
      * 실제 JwtAuthenticationFilter를 실행하고
-     * JwtProvider의 토큰 검증 결과만 Mock 처리한다.
+     * JwtProvider의 토큰 검증 결과와 사용자 조회만 Mock 처리한다.
      */
     private Cookie validAccessToken(Long userId) {
 
-        when(jwtProvider.validateAccessToken(VALID_ACCESS_TOKEN))
-                .thenReturn(true);
+        stubValidToken(userId);
+
+        when(userRepository.findById(userId))
+                .thenReturn(Optional.of(
+                        User.createGoogleUser("user@test.com", "google-id")
+                ));
+
+        return new Cookie("accessToken", VALID_ACCESS_TOKEN);
+    }
+
+    // 토큰 검증만 통과시키고, 사용자 조회 결과는 각 테스트가 정한다.
+    private void stubValidToken(Long userId) {
+
+        when(jwtProvider.validateAccessTokenResult(VALID_ACCESS_TOKEN))
+                .thenReturn(JwtProvider.AccessTokenValidationResult.VALID);
 
         when(jwtProvider.getUserId(VALID_ACCESS_TOKEN))
                 .thenReturn(userId);
-
-        return new Cookie("accessToken", VALID_ACCESS_TOKEN);
     }
 
     /**
@@ -137,7 +156,8 @@ class ProfileControllerTest {
 
         mockMvc.perform(get("/api/profile"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.success").value(false));
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.code").value("AUTH_REQUIRED"));
     }
 
     @Test
@@ -146,17 +166,59 @@ class ProfileControllerTest {
 
         String invalidToken = "invalid-token";
 
-        when(jwtProvider.validateAccessToken(invalidToken))
-                .thenReturn(false);
+        when(jwtProvider.validateAccessTokenResult(invalidToken))
+                .thenReturn(JwtProvider.AccessTokenValidationResult.INVALID);
 
         mockMvc.perform(get("/api/profile")
                         .cookie(new Cookie("accessToken", invalidToken)))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.success").value(false));
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.code").value("ACCESS_TOKEN_INVALID"));
     }
 
     @Test
-    @DisplayName("프로필 조회 시 사용자가 없으면 404를 반환한다")
+    @DisplayName("토큰은 유효하지만 사용자가 DB에 없으면 필터에서 401 AUTH_REQUIRED를 반환한다")
+    void getMyProfile_userMissingInDb_returnsUnauthorized() throws Exception {
+
+        stubValidToken(999L);
+        when(userRepository.findById(999L))
+                .thenReturn(Optional.empty());
+
+        mockMvc.perform(get("/api/profile")
+                        .cookie(new Cookie("accessToken", VALID_ACCESS_TOKEN)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.code").value("AUTH_REQUIRED"));
+
+        verifyNoInteractions(profileService);
+    }
+
+    @Test
+    @DisplayName("탈퇴한 사용자의 토큰이면 필터에서 401 AUTH_REQUIRED를 반환한다")
+    void getMyProfile_withdrawnUser_returnsUnauthorized() throws Exception {
+
+        User withdrawnUser = User.createGoogleUser("withdrawn@test.com", "withdrawn-google-id");
+        withdrawnUser.withdraw();
+
+        stubValidToken(USER_ID);
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(withdrawnUser));
+
+        mockMvc.perform(get("/api/profile")
+                        .cookie(new Cookie("accessToken", VALID_ACCESS_TOKEN)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.code").value("AUTH_REQUIRED"));
+
+        verifyNoInteractions(profileService);
+    }
+
+    /**
+     * 필터가 사용자를 확인한 뒤 서비스가 조회하기 전에 사용자가 삭제되는 경합 상황.
+     * 정상 경로에서 없는 사용자는 위 테스트처럼 필터에서 401로 끝나고, 이 404는 경합 방어용이다.
+     */
+    @Test
+    @DisplayName("인증 뒤 서비스 단계에서 사용자를 찾지 못하면(경합) 프로필 조회 시 404를 반환한다")
     void getMyProfile_userNotFound_returnsNotFound() throws Exception {
 
         when(profileService.getMyProfile(999L))
@@ -434,8 +496,9 @@ class ProfileControllerTest {
                 .andExpect(jsonPath("$.success").value(false));
     }
 
+    // 필터 확인 뒤 사용자가 삭제되는 경합 방어용 테스트 (getMyProfile_userNotFound_returnsNotFound 참고)
     @Test
-    @DisplayName("프로필 수정 시 사용자가 없으면 404를 반환한다")
+    @DisplayName("인증 뒤 서비스 단계에서 사용자를 찾지 못하면(경합) 프로필 수정 시 404를 반환한다")
     void updateProfile_userNotFound_returnsNotFound() throws Exception {
 
         when(profileService.updateProfile(

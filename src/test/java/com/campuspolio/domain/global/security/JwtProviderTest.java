@@ -113,19 +113,53 @@ class JwtProviderTest {
     @DisplayName("서명이 위조된 토큰은 검증에 실패한다")
     void validateAccessToken_tamperedToken_returnsFalse() {
         // given
-        String token = jwtProvider.generateAccessToken(USER_ID);
-
-        char lastChar = token.charAt(token.length() - 1);
-        char replacement = lastChar == 'a' ? 'b' : 'a';
-
-        String tamperedToken =
-                token.substring(0, token.length() - 1) + replacement;
+        String tamperedToken = tamperSignature(
+                jwtProvider.generateAccessToken(USER_ID)
+        );
 
         // when
         boolean result = jwtProvider.validateAccessToken(tamperedToken);
 
         // then
         assertThat(result).isFalse();
+    }
+
+    @Test
+    @DisplayName("정상적인 Access Token은 VALID를 돌려준다")
+    void validateAccessTokenResult_validToken_returnsValid() {
+        String token = jwtProvider.generateAccessToken(USER_ID);
+
+        assertThat(jwtProvider.validateAccessTokenResult(token))
+                .isEqualTo(JwtProvider.AccessTokenValidationResult.VALID);
+    }
+
+    @Test
+    @DisplayName("만료된 Access Token은 EXPIRED를 돌려준다")
+    void validateAccessTokenResult_expiredToken_returnsExpired() {
+        String expiredToken = createExpiredAccessToken();
+
+        assertThat(jwtProvider.validateAccessTokenResult(expiredToken))
+                .isEqualTo(JwtProvider.AccessTokenValidationResult.EXPIRED);
+    }
+
+    @Test
+    @DisplayName("Refresh Token을 Access Token으로 검증하면 INVALID를 돌려준다")
+    void validateAccessTokenResult_refreshToken_returnsInvalid() {
+        String refreshToken = jwtProvider.generateRefreshToken(USER_ID);
+
+        assertThat(jwtProvider.validateAccessTokenResult(refreshToken))
+                .isEqualTo(JwtProvider.AccessTokenValidationResult.INVALID);
+    }
+
+    @Test
+    @DisplayName("서명이 위조된 토큰은 INVALID를 돌려준다")
+    void validateAccessTokenResult_tamperedToken_returnsInvalid() {
+        String tamperedToken = tamperSignature(
+                jwtProvider.generateAccessToken(USER_ID)
+        );
+
+        assertThat(jwtProvider.validateAccessTokenResult(tamperedToken))
+                .isEqualTo(JwtProvider.AccessTokenValidationResult.INVALID);
     }
 
     @Test
@@ -156,6 +190,20 @@ class JwtProviderTest {
         // when & then
         assertThatThrownBy(() -> jwtProvider.getUserId(token))
                 .isInstanceOf(NumberFormatException.class);
+    }
+
+    /**
+     * 서명 부분의 첫 글자를 바꿔 위조 토큰을 만든다.
+     * 마지막 글자는 Base64URL에서 버려지는 비트가 섞여 있어 바꿔도 서명이 같을 수 있으므로 쓰지 않는다.
+     */
+    private static String tamperSignature(String token) {
+        int signatureStart = token.lastIndexOf('.') + 1;
+        char first = token.charAt(signatureStart);
+        char replacement = first == 'A' ? 'B' : 'A';
+
+        return token.substring(0, signatureStart)
+                + replacement
+                + token.substring(signatureStart + 1);
     }
 
     private String createExpiredAccessToken() {

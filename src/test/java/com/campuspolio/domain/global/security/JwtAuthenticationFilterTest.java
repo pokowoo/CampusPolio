@@ -1,6 +1,10 @@
 
 package com.campuspolio.global.security;
 
+import com.campuspolio.domain.user.entity.User;
+import com.campuspolio.domain.user.repository.UserRepository;
+import com.campuspolio.global.exception.ErrorCode;
+import com.campuspolio.global.security.JwtProvider.AccessTokenValidationResult;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.AfterEach;
@@ -17,9 +21,13 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.io.IOException;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import static com.campuspolio.global.security.JwtAuthenticationFilter.AUTH_ERROR_CODE_ATTRIBUTE;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -31,6 +39,9 @@ class JwtAuthenticationFilterTest {
 
     @Mock
     private JwtProvider jwtProvider;
+
+    @Mock
+    private UserRepository userRepository;
 
     @InjectMocks
     private JwtAuthenticationFilter jwtAuthenticationFilter;
@@ -46,19 +57,20 @@ class JwtAuthenticationFilterTest {
     }
 
     @Test
-    @DisplayName("유효한 Access Token이면 SecurityContext에 사용자 ID를 저장한다")
+    @DisplayName("유효한 Access Token이고 활성 사용자면 SecurityContext에 사용자 ID를 저장한다")
     void doFilter_validAccessToken_authenticatesUser() throws Exception {
         // given
         MockHttpServletRequest request = createRequest(ACCESS_TOKEN);
-        MockHttpServletResponse response = new MockHttpServletResponse();
 
-        when(jwtProvider.validateAccessToken(ACCESS_TOKEN))
-                .thenReturn(true);
+        when(jwtProvider.validateAccessTokenResult(ACCESS_TOKEN))
+                .thenReturn(AccessTokenValidationResult.VALID);
         when(jwtProvider.getUserId(ACCESS_TOKEN))
                 .thenReturn(USER_ID);
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(activeUser()));
 
         // when
-        executeFilter(request, response);
+        executeFilter(request);
 
         // then
         Authentication authentication =
@@ -68,68 +80,69 @@ class JwtAuthenticationFilterTest {
         assertThat(authentication.isAuthenticated()).isTrue();
         assertThat(authentication.getPrincipal()).isEqualTo(USER_ID);
         assertThat(authentication.getAuthorities()).isEmpty();
-
-        verify(jwtProvider).validateAccessToken(ACCESS_TOKEN);
-        verify(jwtProvider).getUserId(ACCESS_TOKEN);
+        assertThat(request.getAttribute(AUTH_ERROR_CODE_ATTRIBUTE)).isNull();
     }
 
     @Test
-    @DisplayName("Access Token 쿠키가 없으면 인증 정보를 설정하지 않는다")
+    @DisplayName("Access Token 쿠키가 없으면 인증하지 않고 AUTH_REQUIRED를 기록한다")
     void doFilter_withoutToken_doesNotAuthenticate() throws Exception {
         // given
         MockHttpServletRequest request = new MockHttpServletRequest();
-        MockHttpServletResponse response = new MockHttpServletResponse();
 
         // when
-        executeFilter(request, response);
+        executeFilter(request);
 
         // then
         assertThat(SecurityContextHolder.getContext().getAuthentication())
                 .isNull();
+        assertThat(request.getAttribute(AUTH_ERROR_CODE_ATTRIBUTE))
+                .isEqualTo(ErrorCode.AUTH_REQUIRED);
 
-        verifyNoInteractions(jwtProvider);
+        verifyNoInteractions(jwtProvider, userRepository);
     }
 
     @Test
-    @DisplayName("유효하지 않은 Access Token이면 인증하지 않는다")
+    @DisplayName("유효하지 않은 Access Token이면 인증하지 않고 ACCESS_TOKEN_INVALID를 기록한다")
     void doFilter_invalidAccessToken_doesNotAuthenticate() throws Exception {
         // given
         MockHttpServletRequest request = createRequest("invalid-token");
-        MockHttpServletResponse response = new MockHttpServletResponse();
 
-        when(jwtProvider.validateAccessToken("invalid-token"))
-                .thenReturn(false);
+        when(jwtProvider.validateAccessTokenResult("invalid-token"))
+                .thenReturn(AccessTokenValidationResult.INVALID);
 
         // when
-        executeFilter(request, response);
+        executeFilter(request);
 
         // then
         assertThat(SecurityContextHolder.getContext().getAuthentication())
                 .isNull();
+        assertThat(request.getAttribute(AUTH_ERROR_CODE_ATTRIBUTE))
+                .isEqualTo(ErrorCode.ACCESS_TOKEN_INVALID);
 
-        verify(jwtProvider).validateAccessToken("invalid-token");
         verify(jwtProvider, never()).getUserId(anyString());
+        verifyNoInteractions(userRepository);
     }
 
     @Test
-    @DisplayName("만료된 Access Token이면 인증하지 않는다")
+    @DisplayName("만료된 Access Token이면 인증하지 않고 ACCESS_TOKEN_EXPIRED를 기록한다")
     void doFilter_expiredAccessToken_doesNotAuthenticate() throws Exception {
         // given
         MockHttpServletRequest request = createRequest("expired-token");
-        MockHttpServletResponse response = new MockHttpServletResponse();
 
-        when(jwtProvider.validateAccessToken("expired-token"))
-                .thenReturn(false);
+        when(jwtProvider.validateAccessTokenResult("expired-token"))
+                .thenReturn(AccessTokenValidationResult.EXPIRED);
 
         // when
-        executeFilter(request, response);
+        executeFilter(request);
 
         // then
         assertThat(SecurityContextHolder.getContext().getAuthentication())
                 .isNull();
+        assertThat(request.getAttribute(AUTH_ERROR_CODE_ATTRIBUTE))
+                .isEqualTo(ErrorCode.ACCESS_TOKEN_EXPIRED);
 
-        verify(jwtProvider).validateAccessToken("expired-token");
         verify(jwtProvider, never()).getUserId(anyString());
+        verifyNoInteractions(userRepository);
     }
 
     @Test
@@ -137,41 +150,118 @@ class JwtAuthenticationFilterTest {
     void doFilter_refreshToken_doesNotAuthenticate() throws Exception {
         // given
         MockHttpServletRequest request = createRequest(REFRESH_TOKEN);
-        MockHttpServletResponse response = new MockHttpServletResponse();
 
-        when(jwtProvider.validateAccessToken(REFRESH_TOKEN))
-                .thenReturn(false);
+        // 토큰 종류가 ACCESS가 아니면 JwtProvider는 INVALID를 돌려준다.
+        // 이 계약 자체는 JwtProviderTest.validateAccessTokenResult_refreshToken_returnsInvalid가 검증한다.
+        when(jwtProvider.validateAccessTokenResult(REFRESH_TOKEN))
+                .thenReturn(AccessTokenValidationResult.INVALID);
 
         // when
-        executeFilter(request, response);
+        executeFilter(request);
 
         // then
         assertThat(SecurityContextHolder.getContext().getAuthentication())
                 .isNull();
+        assertThat(request.getAttribute(AUTH_ERROR_CODE_ATTRIBUTE))
+                .isEqualTo(ErrorCode.ACCESS_TOKEN_INVALID);
 
-        verify(jwtProvider).validateAccessToken(REFRESH_TOKEN);
         verify(jwtProvider, never()).getUserId(anyString());
     }
 
     @Test
-    @DisplayName("JWT 검증 중 예외가 발생하면 인증 정보를 제거한다")
-    void doFilter_jwtException_clearsAuthentication() throws Exception {
+    @DisplayName("탈퇴한 사용자의 토큰이면 인증하지 않고 AUTH_REQUIRED를 기록한다")
+    void doFilter_withdrawnUser_doesNotAuthenticate() throws Exception {
         // given
-        MockHttpServletRequest request = createRequest("malformed-token");
-        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockHttpServletRequest request = createRequest(ACCESS_TOKEN);
 
-        when(jwtProvider.validateAccessToken("malformed-token"))
-                .thenThrow(new JwtException("Invalid JWT"));
+        User withdrawnUser = activeUser();
+        withdrawnUser.withdraw();
+
+        when(jwtProvider.validateAccessTokenResult(ACCESS_TOKEN))
+                .thenReturn(AccessTokenValidationResult.VALID);
+        when(jwtProvider.getUserId(ACCESS_TOKEN))
+                .thenReturn(USER_ID);
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.of(withdrawnUser));
 
         // when
-        executeFilter(request, response);
+        executeFilter(request);
 
         // then
         assertThat(SecurityContextHolder.getContext().getAuthentication())
                 .isNull();
+        assertThat(request.getAttribute(AUTH_ERROR_CODE_ATTRIBUTE))
+                .isEqualTo(ErrorCode.AUTH_REQUIRED);
+    }
 
-        verify(jwtProvider).validateAccessToken("malformed-token");
-        verify(jwtProvider, never()).getUserId(anyString());
+    @Test
+    @DisplayName("토큰의 사용자가 DB에 없으면 인증하지 않고 AUTH_REQUIRED를 기록한다")
+    void doFilter_userNotFound_doesNotAuthenticate() throws Exception {
+        // given
+        MockHttpServletRequest request = createRequest(ACCESS_TOKEN);
+
+        when(jwtProvider.validateAccessTokenResult(ACCESS_TOKEN))
+                .thenReturn(AccessTokenValidationResult.VALID);
+        when(jwtProvider.getUserId(ACCESS_TOKEN))
+                .thenReturn(USER_ID);
+        when(userRepository.findById(USER_ID))
+                .thenReturn(Optional.empty());
+
+        // when
+        executeFilter(request);
+
+        // then
+        assertThat(SecurityContextHolder.getContext().getAuthentication())
+                .isNull();
+        assertThat(request.getAttribute(AUTH_ERROR_CODE_ATTRIBUTE))
+                .isEqualTo(ErrorCode.AUTH_REQUIRED);
+    }
+
+    @Test
+    @DisplayName("사용자 ID 형식이 잘못된 토큰이면 인증하지 않고 ACCESS_TOKEN_INVALID를 기록한다")
+    void doFilter_invalidSubject_doesNotAuthenticate() throws Exception {
+        // given
+        MockHttpServletRequest request = createRequest("bad-subject-token");
+
+        // subject가 숫자가 아니면 검증은 VALID지만 getUserId가 NumberFormatException을 던진다.
+        when(jwtProvider.validateAccessTokenResult("bad-subject-token"))
+                .thenReturn(AccessTokenValidationResult.VALID);
+        when(jwtProvider.getUserId("bad-subject-token"))
+                .thenThrow(new NumberFormatException("For input string: \"abc\""));
+
+        // when
+        executeFilter(request);
+
+        // then
+        assertThat(SecurityContextHolder.getContext().getAuthentication())
+                .isNull();
+        assertThat(request.getAttribute(AUTH_ERROR_CODE_ATTRIBUTE))
+                .isEqualTo(ErrorCode.ACCESS_TOKEN_INVALID);
+
+        verify(userRepository, never()).findById(any());
+    }
+
+    @Test
+    @DisplayName("사용자 ID를 읽는 중 JWT 예외가 나면 인증하지 않고 ACCESS_TOKEN_INVALID를 기록한다")
+    void doFilter_jwtExceptionOnUserId_doesNotAuthenticate() throws Exception {
+        // given
+        MockHttpServletRequest request = createRequest("malformed-token");
+
+        when(jwtProvider.validateAccessTokenResult("malformed-token"))
+                .thenReturn(AccessTokenValidationResult.VALID);
+        when(jwtProvider.getUserId("malformed-token"))
+                .thenThrow(new JwtException("Invalid JWT"));
+
+        // when
+        executeFilter(request);
+
+        // then
+        assertThat(SecurityContextHolder.getContext().getAuthentication())
+                .isNull();
+        assertThat(request.getAttribute(AUTH_ERROR_CODE_ATTRIBUTE))
+                .isEqualTo(ErrorCode.ACCESS_TOKEN_INVALID);
+
+        verify(userRepository, never()).findById(any());
     }
 
     @Test
@@ -183,8 +273,8 @@ class JwtAuthenticationFilterTest {
 
         AtomicBoolean chainExecuted = new AtomicBoolean(false);
 
-        when(jwtProvider.validateAccessToken("invalid-token"))
-                .thenReturn(false);
+        when(jwtProvider.validateAccessTokenResult("invalid-token"))
+                .thenReturn(AccessTokenValidationResult.INVALID);
 
         FilterChain filterChain = (req, res) ->
                 chainExecuted.set(true);
@@ -200,6 +290,10 @@ class JwtAuthenticationFilterTest {
         assertThat(chainExecuted).isTrue();
     }
 
+    private User activeUser() {
+        return User.createGoogleUser("user@test.com", "google-id");
+    }
+
     private MockHttpServletRequest createRequest(String token) {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setCookies(new jakarta.servlet.http.Cookie(
@@ -210,13 +304,12 @@ class JwtAuthenticationFilterTest {
     }
 
     private void executeFilter(
-            MockHttpServletRequest request,
-            MockHttpServletResponse response
+            MockHttpServletRequest request
     ) throws IOException, jakarta.servlet.ServletException {
 
         jwtAuthenticationFilter.doFilter(
                 request,
-                response,
+                new MockHttpServletResponse(),
                 (req, res) -> {
                     // 다음 필터 실행
                 }
