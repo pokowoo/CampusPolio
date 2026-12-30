@@ -22,7 +22,7 @@
 
 - 외부 호출: Google 공개키(googleapis.com), Gmail SMTP(smtp.gmail.com:587), Claude API(api.anthropic.com), S3, 앱 시작 시 STS(S3Config.checkAwsIdentity)
 
-- AI 리뷰(ProjectReviewService): 코드 파일 최대 20개(업로드 시 `PROJECT_REVIEW_FILE_LIMIT_EXCEEDED`로 제한), 파일당 2만 자를 프롬프트에 넣고 Claude를 동기로 한 번 호출한다. 체감 처리 시간은 약 20초다. ClaudeConfig의 RestClient에 타임아웃이 없다.
+- AI 리뷰(ProjectReviewService): 코드 파일 최대 20개(업로드 시 `PROJECT_REVIEW_FILE_LIMIT_EXCEEDED`로 제한), 파일당 2만 자를 프롬프트에 넣고 Claude를 동기로 한 번 호출한다. 체감 처리 시간은 약 20초다. Claude 호출·응답 오류는 502로 응답한다(PR #20~#23). ClaudeConfig의 RestClient에 타임아웃이 없다.
   - 수정함(2026-12-29, 브랜치 fix/review-max-tokens): `max_tokens` 3000에서 리뷰 JSON이 잘려 `PROJECT_REVIEW_PARSE_ERROR`가 나던 문제. `ClaudeClient.MAX_TOKENS`를 8000으로 올리고, 응답의 `stop_reason`이 `max_tokens`이면 새 오류 `PROJECT_REVIEW_TRUNCATED`를 던지도록 했다. 테스트 `ClaudeClientTest` 3개 추가. 프롬프트의 "전체 응답은 3000자 이내" 문구는 모델에게 하는 안내일 뿐 강제 상한이 아니다.
   - 참고: `ProjectReviewService`에 `@Transactional(readOnly = true)`가 클래스 단위로 붙어 있어 Claude를 기다리는 동안 DB 연결을 잡고 있다. 계획 4(코드 정리)에서 Claude 호출을 트랜잭션 밖으로 빼는 것을 검토한다.
 
@@ -117,7 +117,9 @@
 
 3. Redis 의존성, 설정, compose 서비스를 제거한다(사용처 검색 후).
 
-4. Claude RestClient에 연결·읽기 타임아웃을 설정한다.
+4. Claude RestClient에 연결·읽기 타임아웃을 설정한다. 읽기 타임아웃은 Lambda 제한 시간(120초)보다 짧게 두고, ClaudeClient.MAX_TOKENS(현재 8000)를 그 시간 안에 생성할 수 있는 크기로 다시 정한다. 타임아웃이 나면 지금처럼 PROJECT_REVIEW_UPSTREAM_ERROR(502)로 응답한다.
+
+   - ProjectReviewService는 클래스 전체가 `@Transactional(readOnly = true)`라서 Claude 호출(약 20초) 동안 DB 커넥션을 잡고 있다. Hikari 풀이 2개라 리뷰 요청 두 개면 풀이 바닥난다. DB 조회만 트랜잭션 안에서 하고 파일 다운로드와 Claude 호출은 트랜잭션 밖으로 뺀다.
 
 5. Hikari 풀 크기를 줄인다(maximum-pool-size 2, minimum-idle 1).
 

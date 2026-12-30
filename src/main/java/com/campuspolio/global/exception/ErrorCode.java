@@ -37,12 +37,34 @@ public enum ErrorCode {
             "Google 계정에서 이메일을 가져올 수 없습니다."
     ),
 
+    // AI(Claude) 호출·응답 문제는 외부 의존성 오류이므로 502로 응답한다.
+    // 응답이 약속한 JSON 형식이 아닌 것도 AI 쪽 문제라 502로 둔다.
+    // 예외: 리뷰용 코드가 AI 입력 한도를 넘은 PROJECT_REVIEW_INPUT_TOO_LARGE는 사용자가 고칠 수 있어 400이다.
+    // 프론트는 INPUT_TOO_LARGE(400)와 TRUNCATED(502)를 같은 "파일 수 줄이기" 안내로 처리한다.
     PROJECT_REVIEW_PARSE_ERROR(
-            HttpStatus.INTERNAL_SERVER_ERROR,
+            HttpStatus.BAD_GATEWAY,
             "AI 리뷰 결과를 처리하는 중 오류가 발생했습니다."
     ),
 
-    // AI(Claude) 응답 문제는 외부 의존성 오류이므로 502로 응답한다.
+    // 연결 실패, 요청 한도 초과(429), Claude 서버 오류(5xx): 다시 시도하면 될 수 있다.
+    PROJECT_REVIEW_UPSTREAM_ERROR(
+            HttpStatus.BAD_GATEWAY,
+            "AI 리뷰 서버와 통신하지 못했습니다. 잠시 후 다시 시도해 주세요."
+    ),
+
+    // 429와 입력 초과를 뺀 4xx(API 키, 권한, 요청 형식 등): 다시 시도해도 같은 결과라 운영자가 고쳐야 한다.
+    PROJECT_REVIEW_UPSTREAM_REJECTED(
+            HttpStatus.BAD_GATEWAY,
+            "AI 리뷰 요청을 처리할 수 없습니다. 문제가 계속되면 관리자에게 문의해 주세요."
+    ),
+
+    // 리뷰용 코드가 AI가 한 번에 읽을 수 있는 양을 넘었다(Claude 400 "prompt is too long", 413).
+    // 사용자가 파일을 줄이면 해결되므로 4xx로 응답한다.
+    PROJECT_REVIEW_INPUT_TOO_LARGE(
+            HttpStatus.BAD_REQUEST,
+            "리뷰할 코드가 AI가 한 번에 읽을 수 있는 양을 넘었습니다. 리뷰용 코드 파일 수를 줄여 다시 시도해 주세요."
+    ),
+
     PROJECT_REVIEW_TRUNCATED(
             HttpStatus.BAD_GATEWAY,
             "리뷰할 코드가 많아 AI 응답이 중간에 잘렸습니다. 리뷰용 코드 파일 수를 줄여 다시 시도해 주세요."

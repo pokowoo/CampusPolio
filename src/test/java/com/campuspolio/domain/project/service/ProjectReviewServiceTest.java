@@ -1,5 +1,7 @@
 package com.campuspolio.domain.project.service;
 
+import com.campuspolio.domain.project.dto.response.ProjectReviewResponse;
+import com.campuspolio.domain.project.dto.response.ReviewCategory;
 import com.campuspolio.domain.project.entity.Project;
 import com.campuspolio.domain.project.entity.ProjectFile;
 import com.campuspolio.domain.project.repository.ProjectFileRepository;
@@ -9,12 +11,13 @@ import com.campuspolio.domain.project.validator.ProjectPermissionValidator;
 import com.campuspolio.global.claude.ClaudeClient;
 import com.campuspolio.global.exception.CustomException;
 import com.campuspolio.global.exception.ErrorCode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -25,9 +28,11 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -39,6 +44,22 @@ class ProjectReviewServiceTest {
 
     private static final Long USER_ID = 1L;
     private static final Long PROJECT_ID = 10L;
+
+    private static final String VALID_REVIEW_JSON = """
+            {
+              "totalScore": 82,
+              "summary": "전체적으로 읽기 쉽다.",
+              "categories": [
+                {"category": "CODE_STYLE", "score": 80, "comment": "일관적이다."},
+                {"category": "READABILITY", "score": 85, "comment": "이름이 명확하다."}
+              ],
+              "criticalIssues": [],
+              "warnings": [],
+              "strengths": [{"title": "단순함", "description": "구조가 단순하다."}],
+              "interviewQuestions": ["왜 이 구조를 골랐나요?"],
+              "refactoringSuggestions": []
+            }
+            """;
 
     private HttpServer fileServer;
 
@@ -73,7 +94,8 @@ class ProjectReviewServiceTest {
                 projectRepository,
                 projectFileRepository,
                 claudeClient,
-                new ObjectMapper(),
+                // Spring Boot가 만드는 ObjectMapper와 같은 기본값(모르는 필드 무시 등)을 쓴다.
+                Jackson2ObjectMapperBuilder.json().build(),
                 s3Uploader,
                 mock(ProjectPermissionValidator.class),
                 projectFileValidator
@@ -118,6 +140,15 @@ class ProjectReviewServiceTest {
     }
 
     @Test
+    @DisplayName("Claude 호출이 실패하면 서비스도 PROJECT_REVIEW_UPSTREAM_ERROR를 그대로 던진다")
+    void reviewProject_upstreamError_propagatesErrorCode() {
+        when(claudeClient.review(anyString()))
+                .thenThrow(new CustomException(ErrorCode.PROJECT_REVIEW_UPSTREAM_ERROR));
+
+        assertErrorCode(ErrorCode.PROJECT_REVIEW_UPSTREAM_ERROR);
+    }
+
+    @Test
     @DisplayName("응답이 JSON이 아니면 PROJECT_REVIEW_PARSE_ERROR를 던진다")
     void reviewProject_nonJsonResponse_throwsParseError() {
         when(claudeClient.review(anyString()))
@@ -127,16 +158,35 @@ class ProjectReviewServiceTest {
     }
 
     @Test
+    @DisplayName("올바른 JSON 응답이면 코드 블록 표시를 벗기고 리뷰 결과로 변환한다")
+    void reviewProject_validJson_returnsParsedReview() {
+        when(claudeClient.review(anyString()))
+                .thenReturn("```json\n" + VALID_REVIEW_JSON + "\n```");
+
+        ProjectReviewResponse response = projectReviewService.reviewProject(USER_ID, PROJECT_ID);
+
+        assertThat(response.totalScore()).isEqualTo(82);
+        assertThat(response.summary()).isEqualTo("전체적으로 읽기 쉽다.");
+        assertThat(response.categories())
+                .extracting(ReviewCategory::category, ReviewCategory::score)
+                .containsExactly(tuple("CODE_STYLE", 80), tuple("READABILITY", 85));
+        assertThat(response.criticalIssues()).isEmpty();
+        assertThat(response.interviewQuestions()).containsExactly("왜 이 구조를 골랐나요?");
+    }
+
+    @Test
     @DisplayName("내려받은 코드 파일 내용이 프롬프트에 들어간다")
     void reviewProject_includesDownloadedCodeInPrompt() {
         when(claudeClient.review(anyString()))
-                .thenAnswer(invocation -> {
-                    String prompt = invocation.getArgument(0);
-                    assertThat(prompt).contains("=== A.java ===").contains("class A {}");
-                    throw new CustomException(ErrorCode.PROJECT_REVIEW_TRUNCATED);
-                });
+                .thenReturn(VALID_REVIEW_JSON);
 
-        assertErrorCode(ErrorCode.PROJECT_REVIEW_TRUNCATED);
+        projectReviewService.reviewProject(USER_ID, PROJECT_ID);
+
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(claudeClient).review(prompt.capture());
+        assertThat(prompt.getValue())
+                .contains("=== A.java ===")
+                .contains("class A {}");
     }
 
     private void assertErrorCode(ErrorCode expected) {
