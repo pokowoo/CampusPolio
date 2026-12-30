@@ -39,6 +39,8 @@ public enum ErrorCode {
 
     // AI(Claude) 호출·응답 문제는 외부 의존성 오류이므로 502로 응답한다.
     // 응답이 약속한 JSON 형식이 아닌 것도 AI 쪽 문제라 502로 둔다.
+    // 예외: 리뷰용 코드가 AI 입력 한도를 넘은 PROJECT_REVIEW_INPUT_TOO_LARGE는 사용자가 고칠 수 있어 400이다.
+    // 프론트는 INPUT_TOO_LARGE(400)와 TRUNCATED(502)를 같은 "파일 수 줄이기" 안내로 처리한다.
     PROJECT_REVIEW_PARSE_ERROR(
             HttpStatus.BAD_GATEWAY,
             "AI 리뷰 결과를 처리하는 중 오류가 발생했습니다."

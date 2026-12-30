@@ -32,7 +32,11 @@ public class ClaudeClient {
     // HTTP 오류의 본문은 ClaudeClient의 warn 로그 한 줄에만 남는다(원인 예외로 넘기지 않는다).
     static final int ERROR_BODY_LOG_LIMIT = 500;
 
-    // Anthropic API가 프롬프트가 컨텍스트 창을 넘을 때 돌려주는 오류 메시지의 앞부분(소문자)
+    // Anthropic API가 모든 응답에 붙이는 요청 ID 헤더
+    private static final String REQUEST_ID_HEADER = "request-id";
+
+    // Anthropic API가 프롬프트가 컨텍스트 창을 넘을 때 돌려주는 오류 메시지의 앞부분(소문자).
+    // 모델을 바꾸면 이 문구가 그대로인지 다시 확인한다. 바뀌면 UPSTREAM_REJECTED(502)로 분류된다.
     private static final String PROMPT_TOO_LONG_MESSAGE = "prompt is too long";
 
     private static final String STOP_REASON_END_TURN = "end_turn";
@@ -170,16 +174,19 @@ public class ClaudeClient {
             // Claude가 HTTP 오류로 응답했다. 상태 코드와 잘라 낸 오류 본문(error.type, message)을 여기서만 남긴다.
             // Spring이 만드는 예외 메시지에는 오류 본문 전체가 들어가므로 원인 예외로 넘기지 않는다.
             String body = e.getResponseBodyAsString();
+            ErrorCode errorCode = classifyHttpError(e.getStatusCode(), body);
 
+            // code=는 GlobalExceptionHandler 로그와 함께 검색하려고 남긴다.
+            // request-id는 Anthropic 지원 문의에 쓰는 값으로, 본문을 잘라도 남도록 헤더에서 따로 읽는다.
             log.warn(
-                    "Claude API 오류 응답: status={}, body={}",
+                    "Claude API 오류 응답: code={}, status={}, request-id={}, body={}",
+                    errorCode.name(),
                     e.getStatusCode().value(),
+                    requestId(e),
                     abbreviate(body)
             );
 
-            throw new CustomException(
-                    classifyHttpError(e.getStatusCode(), body)
-            );
+            throw new CustomException(errorCode);
 
         } catch (RestClientException e) {
 
@@ -233,6 +240,15 @@ public class ClaudeClient {
 
         // 그 밖의 4xx(API 키, 권한, 요청 형식 등)
         return ErrorCode.PROJECT_REVIEW_UPSTREAM_REJECTED;
+    }
+
+    private static String requestId(
+            RestClientResponseException e
+    ) {
+
+        return e.getResponseHeaders() == null
+                ? null
+                : e.getResponseHeaders().getFirst(REQUEST_ID_HEADER);
     }
 
     private static boolean isPromptTooLong(
