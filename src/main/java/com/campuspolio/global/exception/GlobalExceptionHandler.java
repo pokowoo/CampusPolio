@@ -24,11 +24,25 @@ public class GlobalExceptionHandler {
     ) {
         ErrorCode errorCode = e.getErrorCode();
 
-        log.warn(
-                "CustomException 발생: {}",
-                errorCode.getMessage(),
-                e
-        );
+        // 5xx(서버·외부 의존성 장애)는 ERROR로 남겨 오류 알람에 잡히게 하고,
+        // 4xx(사용자 요청 문제)는 WARN으로 둔다.
+        if (errorCode.getStatus().is5xxServerError()) {
+
+            log.error(
+                    "CustomException 발생: code={}, message={}",
+                    errorCode.name(),
+                    errorCode.getMessage(),
+                    e
+            );
+
+        } else {
+
+            log.warn(
+                    "CustomException 발생: {}",
+                    errorCode.getMessage(),
+                    e
+            );
+        }
 
         return toResponse(errorCode);
     }

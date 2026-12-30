@@ -8,9 +8,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.util.Map;
 import java.util.Set;
@@ -24,6 +26,9 @@ public class ClaudeClient {
     // Lambda(제한 시간 120초)로 옮길 때 RestClient 읽기 타임아웃을 함수 제한보다 짧게 두고,
     // 이 값을 그 시간 안에 생성할 수 있는 크기로 다시 정해야 한다.
     static final int MAX_TOKENS = 8000;
+
+    // Claude 오류 응답 본문은 짧지만, 예상 밖의 큰 본문(HTML 오류 페이지 등)이 로그를 채우지 않게 자른다.
+    private static final int ERROR_BODY_LOG_LIMIT = 500;
 
     private static final String STOP_REASON_END_TURN = "end_turn";
 
@@ -155,10 +160,26 @@ public class ClaudeClient {
                             .retrieve()
                             .body(String.class);
 
+        } catch (RestClientResponseException e) {
+
+            // Claude가 HTTP 오류로 응답했다. 상태 코드와 오류 본문(error.type, message)을 남긴다.
+            // 원인 예외는 CustomException에 담겨 GlobalExceptionHandler 로그에도 남는다.
+            log.warn(
+                    "Claude API 오류 응답: status={}, body={}",
+                    e.getStatusCode().value(),
+                    abbreviate(e.getResponseBodyAsString())
+            );
+
+            throw new CustomException(
+                    isRetryable(e.getStatusCode())
+                            ? ErrorCode.PROJECT_REVIEW_UPSTREAM_ERROR
+                            : ErrorCode.PROJECT_REVIEW_UPSTREAM_REJECTED,
+                    e
+            );
+
         } catch (RestClientException e) {
 
-            // HTTP 4xx·5xx(인증, 요청 한도, 과부하 등)와 연결·읽기 실패.
-            // 원인은 예외에 담겨 GlobalExceptionHandler 로그에 남는다.
+            // 연결·읽기 실패(타임아웃 포함)
             throw new CustomException(
                     ErrorCode.PROJECT_REVIEW_UPSTREAM_ERROR,
                     e
@@ -181,10 +202,32 @@ public class ClaudeClient {
 
         } catch (JsonProcessingException e) {
 
+            // 통신은 됐지만 응답 형식이 Messages API 응답이 아니다.
             throw new CustomException(
-                    ErrorCode.PROJECT_REVIEW_UPSTREAM_ERROR,
+                    ErrorCode.PROJECT_REVIEW_PARSE_ERROR,
                     e
             );
         }
+    }
+
+    // 429(요청 한도)와 5xx(529 과부하 포함)는 잠시 뒤 다시 시도하면 될 수 있다.
+    private static boolean isRetryable(
+            HttpStatusCode status
+    ) {
+
+        return status.value() == 429 || status.is5xxServerError();
+    }
+
+    private static String abbreviate(
+            String body
+    ) {
+
+        if (body == null) {
+            return null;
+        }
+
+        return body.length() <= ERROR_BODY_LOG_LIMIT
+                ? body
+                : body.substring(0, ERROR_BODY_LOG_LIMIT) + "...";
     }
 }

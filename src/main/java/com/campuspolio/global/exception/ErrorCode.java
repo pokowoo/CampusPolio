@@ -44,9 +44,16 @@ public enum ErrorCode {
             "AI 리뷰 결과를 처리하는 중 오류가 발생했습니다."
     ),
 
+    // 연결 실패, 요청 한도 초과(429), Claude 서버 오류(5xx): 다시 시도하면 될 수 있다.
     PROJECT_REVIEW_UPSTREAM_ERROR(
             HttpStatus.BAD_GATEWAY,
             "AI 리뷰 서버와 통신하지 못했습니다. 잠시 후 다시 시도해 주세요."
+    ),
+
+    // 429를 뺀 4xx(API 키, 권한, 요청 형식 등): 다시 시도해도 같은 결과라 운영자가 고쳐야 한다.
+    PROJECT_REVIEW_UPSTREAM_REJECTED(
+            HttpStatus.BAD_GATEWAY,
+            "AI 리뷰 요청을 처리할 수 없습니다. 문제가 계속되면 관리자에게 문의해 주세요."
     ),
 
     PROJECT_REVIEW_TRUNCATED(
