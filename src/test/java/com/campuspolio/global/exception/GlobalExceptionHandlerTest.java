@@ -55,6 +55,9 @@ class GlobalExceptionHandlerTest {
 
         assertThat(appender.list)
                 .singleElement()
-                .satisfies(event -> assertThat(event.getLevel()).isEqualTo(Level.WARN));
+                .satisfies(event -> {
+                    assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                    assertThat(event.getFormattedMessage()).contains("code=PROJECT_NOT_FOUND");
+                });
     }
 }

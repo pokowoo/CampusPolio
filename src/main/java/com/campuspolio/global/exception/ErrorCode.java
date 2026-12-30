@@ -50,10 +50,17 @@ public enum ErrorCode {
             "AI 리뷰 서버와 통신하지 못했습니다. 잠시 후 다시 시도해 주세요."
     ),
 
-    // 429를 뺀 4xx(API 키, 권한, 요청 형식 등): 다시 시도해도 같은 결과라 운영자가 고쳐야 한다.
+    // 429와 입력 초과를 뺀 4xx(API 키, 권한, 요청 형식 등): 다시 시도해도 같은 결과라 운영자가 고쳐야 한다.
     PROJECT_REVIEW_UPSTREAM_REJECTED(
             HttpStatus.BAD_GATEWAY,
             "AI 리뷰 요청을 처리할 수 없습니다. 문제가 계속되면 관리자에게 문의해 주세요."
+    ),
+
+    // 리뷰용 코드가 AI가 한 번에 읽을 수 있는 양을 넘었다(Claude 400 "prompt is too long", 413).
+    // 사용자가 파일을 줄이면 해결되므로 4xx로 응답한다.
+    PROJECT_REVIEW_INPUT_TOO_LARGE(
+            HttpStatus.BAD_REQUEST,
+            "리뷰할 코드가 AI가 한 번에 읽을 수 있는 양을 넘었습니다. 리뷰용 코드 파일 수를 줄여 다시 시도해 주세요."
     ),
 
     PROJECT_REVIEW_TRUNCATED(

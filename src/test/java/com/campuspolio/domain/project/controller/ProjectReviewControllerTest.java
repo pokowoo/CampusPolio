@@ -115,6 +115,20 @@ class ProjectReviewControllerTest {
     }
 
     @Test
+    @DisplayName("리뷰할 코드가 AI 입력 한도를 넘으면 400과 PROJECT_REVIEW_INPUT_TOO_LARGE로 응답한다")
+    void review_inputTooLarge_returnsBadRequest() throws Exception {
+        authenticate(USER_ID);
+
+        when(projectReviewService.reviewProject(USER_ID, PROJECT_ID))
+                .thenThrow(new CustomException(ErrorCode.PROJECT_REVIEW_INPUT_TOO_LARGE));
+
+        mockMvc.perform(post(REVIEW_URL))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.code").value("PROJECT_REVIEW_INPUT_TOO_LARGE"));
+    }
+
+    @Test
     @DisplayName("인증 정보가 없으면 401을 반환하고 리뷰를 요청하지 않는다")
     void review_withoutAuthentication_returnsUnauthorized() throws Exception {
         mockMvc.perform(post(REVIEW_URL))

@@ -14,6 +14,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -28,7 +29,11 @@ public class ClaudeClient {
     static final int MAX_TOKENS = 8000;
 
     // Claude 오류 응답 본문은 짧지만, 예상 밖의 큰 본문(HTML 오류 페이지 등)이 로그를 채우지 않게 자른다.
-    private static final int ERROR_BODY_LOG_LIMIT = 500;
+    // HTTP 오류의 본문은 ClaudeClient의 warn 로그 한 줄에만 남는다(원인 예외로 넘기지 않는다).
+    static final int ERROR_BODY_LOG_LIMIT = 500;
+
+    // Anthropic API가 프롬프트가 컨텍스트 창을 넘을 때 돌려주는 오류 메시지의 앞부분(소문자)
+    private static final String PROMPT_TOO_LONG_MESSAGE = "prompt is too long";
 
     private static final String STOP_REASON_END_TURN = "end_turn";
 
@@ -162,19 +167,18 @@ public class ClaudeClient {
 
         } catch (RestClientResponseException e) {
 
-            // Claude가 HTTP 오류로 응답했다. 상태 코드와 오류 본문(error.type, message)을 남긴다.
-            // 원인 예외는 CustomException에 담겨 GlobalExceptionHandler 로그에도 남는다.
+            // Claude가 HTTP 오류로 응답했다. 상태 코드와 잘라 낸 오류 본문(error.type, message)을 여기서만 남긴다.
+            // Spring이 만드는 예외 메시지에는 오류 본문 전체가 들어가므로 원인 예외로 넘기지 않는다.
+            String body = e.getResponseBodyAsString();
+
             log.warn(
                     "Claude API 오류 응답: status={}, body={}",
                     e.getStatusCode().value(),
-                    abbreviate(e.getResponseBodyAsString())
+                    abbreviate(body)
             );
 
             throw new CustomException(
-                    isRetryable(e.getStatusCode())
-                            ? ErrorCode.PROJECT_REVIEW_UPSTREAM_ERROR
-                            : ErrorCode.PROJECT_REVIEW_UPSTREAM_REJECTED,
-                    e
+                    classifyHttpError(e.getStatusCode(), body)
             );
 
         } catch (RestClientException e) {
@@ -210,12 +214,33 @@ public class ClaudeClient {
         }
     }
 
-    // 429(요청 한도)와 5xx(529 과부하 포함)는 잠시 뒤 다시 시도하면 될 수 있다.
-    private static boolean isRetryable(
-            HttpStatusCode status
+    private static ErrorCode classifyHttpError(
+            HttpStatusCode status,
+            String body
     ) {
 
-        return status.value() == 429 || status.is5xxServerError();
+        // 429(요청 한도)와 5xx(529 과부하 포함)는 잠시 뒤 다시 시도하면 될 수 있다.
+        if (status.value() == 429 || status.is5xxServerError()) {
+            return ErrorCode.PROJECT_REVIEW_UPSTREAM_ERROR;
+        }
+
+        // 리뷰 파일이 많아 프롬프트가 모델 컨텍스트 창을 넘으면 400 invalid_request_error
+        // ("prompt is too long: ..."), 요청 크기 상한을 넘으면 413 request_too_large가 온다.
+        // 둘 다 사용자가 파일을 줄이면 해결된다.
+        if (status.value() == 413 || (status.value() == 400 && isPromptTooLong(body))) {
+            return ErrorCode.PROJECT_REVIEW_INPUT_TOO_LARGE;
+        }
+
+        // 그 밖의 4xx(API 키, 권한, 요청 형식 등)
+        return ErrorCode.PROJECT_REVIEW_UPSTREAM_REJECTED;
+    }
+
+    private static boolean isPromptTooLong(
+            String body
+    ) {
+
+        return body != null
+                && body.toLowerCase(Locale.ROOT).contains(PROMPT_TOO_LONG_MESSAGE);
     }
 
     private static String abbreviate(

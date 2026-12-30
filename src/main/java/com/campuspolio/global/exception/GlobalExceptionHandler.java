@@ -38,7 +38,8 @@ public class GlobalExceptionHandler {
         } else {
 
             log.warn(
-                    "CustomException 발생: {}",
+                    "CustomException 발생: code={}, message={}",
+                    errorCode.name(),
                     errorCode.getMessage(),
                     e
             );
