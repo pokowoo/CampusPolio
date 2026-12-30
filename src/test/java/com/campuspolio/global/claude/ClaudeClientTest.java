@@ -2,12 +2,12 @@ package com.campuspolio.global.claude;
 
 import com.campuspolio.global.exception.CustomException;
 import com.campuspolio.global.exception.ErrorCode;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
@@ -24,6 +24,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 class ClaudeClientTest {
 
     private static final String BASE_URL = "https://api.anthropic.com";
+    private static final String MESSAGES_URL = BASE_URL + "/v1/messages";
 
     private MockRestServiceServer server;
     private ClaudeClient claudeClient;
@@ -33,24 +34,22 @@ class ClaudeClientTest {
         RestClient.Builder builder = RestClient.builder().baseUrl(BASE_URL);
         server = MockRestServiceServer.bindTo(builder).build();
 
-        // Spring Boot 기본 ObjectMapper처럼 모르는 필드(model, usage 등)는 무시한다.
-        ObjectMapper objectMapper = new ObjectMapper()
-                .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-
-        claudeClient = new ClaudeClient(builder.build(), objectMapper);
+        // Spring Boot가 만드는 ObjectMapper와 같은 기본값(모르는 필드 무시 등)을 쓴다.
+        claudeClient = new ClaudeClient(
+                builder.build(),
+                Jackson2ObjectMapperBuilder.json().build()
+        );
         ReflectionTestUtils.setField(claudeClient, "apiKey", "test-key");
     }
 
     @Test
+    @DisplayName("정상 종료(end_turn) 응답이면 텍스트를 돌려주고, 요청에 올린 max_tokens를 보낸다")
     void review_endTurn_returnsTextAndSendsRaisedMaxTokens() {
-        server.expect(requestTo(BASE_URL + "/v1/messages"))
+        server.expect(requestTo(MESSAGES_URL))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header("x-api-key", "test-key"))
                 .andExpect(jsonPath("$.max_tokens").value(ClaudeClient.MAX_TOKENS))
-                .andRespond(withSuccess(
-                        response("end_turn", "{\"totalScore\": 80}"),
-                        MediaType.APPLICATION_JSON
-                ));
+                .andRespond(success(response("\"end_turn\"", textContent("{\"totalScore\": 80}"))));
 
         String result = claudeClient.review("prompt");
 
@@ -60,42 +59,96 @@ class ClaudeClientTest {
     }
 
     @Test
-    void review_stopReasonMaxTokens_throwsTruncated() {
-        server.expect(requestTo(BASE_URL + "/v1/messages"))
-                .andRespond(withSuccess(
-                        response("max_tokens", "{\"totalScore\": 80, \"summary\": \"잘린"),
-                        MediaType.APPLICATION_JSON
-                ));
+    @DisplayName("stop_reason이 없는 응답도 내용이 있으면 텍스트를 돌려준다")
+    void review_nullStopReason_returnsText() {
+        server.expect(requestTo(MESSAGES_URL))
+                .andRespond(success(response("null", textContent("{\"totalScore\": 70}"))));
 
-        assertThatThrownBy(() -> claudeClient.review("prompt"))
-                .isInstanceOf(CustomException.class)
-                .satisfies(e -> assertThat(((CustomException) e).getErrorCode())
-                        .isEqualTo(ErrorCode.PROJECT_REVIEW_TRUNCATED));
+        assertThat(claudeClient.review("prompt")).isEqualTo("{\"totalScore\": 70}");
+        server.verify();
     }
 
     @Test
+    @DisplayName("max_tokens로 끝난 응답은 PROJECT_REVIEW_TRUNCATED로 구분한다")
+    void review_stopReasonMaxTokens_throwsTruncated() {
+        server.expect(requestTo(MESSAGES_URL))
+                .andRespond(success(response("\"max_tokens\"", textContent("{\"totalScore\": 80, \"summary\": \"잘린"))));
+
+        assertErrorCode(ErrorCode.PROJECT_REVIEW_TRUNCATED);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("컨텍스트 창 초과로 끝난 응답도 PROJECT_REVIEW_TRUNCATED로 구분한다")
+    void review_stopReasonContextWindowExceeded_throwsTruncated() {
+        server.expect(requestTo(MESSAGES_URL))
+                .andRespond(success(response("\"model_context_window_exceeded\"", textContent("{\"totalScore\""))));
+
+        assertErrorCode(ErrorCode.PROJECT_REVIEW_TRUNCATED);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("거절(refusal) 응답은 PROJECT_REVIEW_REFUSED로 구분한다")
+    void review_stopReasonRefusal_throwsRefused() {
+        server.expect(requestTo(MESSAGES_URL))
+                .andRespond(success(response("\"refusal\"", "[]")));
+
+        assertErrorCode(ErrorCode.PROJECT_REVIEW_REFUSED);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("정상 종료지만 내용이 비어 있으면 PROJECT_REVIEW_EMPTY_RESPONSE로 구분한다")
+    void review_emptyContent_throwsEmptyResponse() {
+        server.expect(requestTo(MESSAGES_URL))
+                .andRespond(success(response("\"end_turn\"", "[]")));
+
+        assertErrorCode(ErrorCode.PROJECT_REVIEW_EMPTY_RESPONSE);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("Claude 서버 오류면 기존처럼 RuntimeException으로 감싸 던진다")
     void review_serverError_throwsRuntimeException() {
-        server.expect(requestTo(BASE_URL + "/v1/messages"))
+        server.expect(requestTo(MESSAGES_URL))
                 .andRespond(withServerError());
 
         assertThatThrownBy(() -> claudeClient.review("prompt"))
                 .isInstanceOf(RuntimeException.class)
                 .isNotInstanceOf(CustomException.class)
                 .hasMessage("Claude 리뷰 생성 실패");
+        server.verify();
     }
 
-    private static String response(String stopReason, String text) {
+    private void assertErrorCode(ErrorCode expected) {
+        assertThatThrownBy(() -> claudeClient.review("prompt"))
+                .isInstanceOf(CustomException.class)
+                .satisfies(e -> assertThat(((CustomException) e).getErrorCode())
+                        .isEqualTo(expected));
+    }
+
+    private static org.springframework.test.web.client.ResponseCreator success(String body) {
+        return withSuccess(body, MediaType.APPLICATION_JSON);
+    }
+
+    private static String textContent(String text) {
         String escaped = text.replace("\\", "\\\\").replace("\"", "\\\"");
+        return "[{\"type\": \"text\", \"text\": \"%s\"}]".formatted(escaped);
+    }
+
+    // stopReasonJson은 JSON 값 그대로(따옴표 포함 문자열 또는 null)를 받는다.
+    private static String response(String stopReasonJson, String contentJson) {
         return """
                 {
                   "id": "msg_test",
                   "type": "message",
                   "role": "assistant",
                   "model": "claude-sonnet-4-6",
-                  "content": [{"type": "text", "text": "%s"}],
-                  "stop_reason": "%s",
+                  "content": %s,
+                  "stop_reason": %s,
                   "usage": {"input_tokens": 10, "output_tokens": 20}
                 }
-                """.formatted(escaped, stopReason);
+                """.formatted(contentJson, stopReasonJson);
     }
 }

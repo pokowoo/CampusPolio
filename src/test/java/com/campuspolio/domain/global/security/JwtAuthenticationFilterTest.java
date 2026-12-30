@@ -152,6 +152,7 @@ class JwtAuthenticationFilterTest {
         MockHttpServletRequest request = createRequest(REFRESH_TOKEN);
 
         // 토큰 종류가 ACCESS가 아니면 JwtProvider는 INVALID를 돌려준다.
+        // 이 계약 자체는 JwtProviderTest.validateAccessTokenResult_refreshToken_returnsInvalid가 검증한다.
         when(jwtProvider.validateAccessTokenResult(REFRESH_TOKEN))
                 .thenReturn(AccessTokenValidationResult.INVALID);
 
@@ -217,8 +218,32 @@ class JwtAuthenticationFilterTest {
     }
 
     @Test
-    @DisplayName("사용자 ID를 읽는 중 JWT 예외가 나면 인증 정보를 제거하고 ACCESS_TOKEN_INVALID를 기록한다")
-    void doFilter_jwtException_clearsAuthentication() throws Exception {
+    @DisplayName("사용자 ID 형식이 잘못된 토큰이면 인증하지 않고 ACCESS_TOKEN_INVALID를 기록한다")
+    void doFilter_invalidSubject_doesNotAuthenticate() throws Exception {
+        // given
+        MockHttpServletRequest request = createRequest("bad-subject-token");
+
+        // subject가 숫자가 아니면 검증은 VALID지만 getUserId가 NumberFormatException을 던진다.
+        when(jwtProvider.validateAccessTokenResult("bad-subject-token"))
+                .thenReturn(AccessTokenValidationResult.VALID);
+        when(jwtProvider.getUserId("bad-subject-token"))
+                .thenThrow(new NumberFormatException("For input string: \"abc\""));
+
+        // when
+        executeFilter(request);
+
+        // then
+        assertThat(SecurityContextHolder.getContext().getAuthentication())
+                .isNull();
+        assertThat(request.getAttribute(AUTH_ERROR_CODE_ATTRIBUTE))
+                .isEqualTo(ErrorCode.ACCESS_TOKEN_INVALID);
+
+        verify(userRepository, never()).findById(any());
+    }
+
+    @Test
+    @DisplayName("사용자 ID를 읽는 중 JWT 예외가 나면 인증하지 않고 ACCESS_TOKEN_INVALID를 기록한다")
+    void doFilter_jwtExceptionOnUserId_doesNotAuthenticate() throws Exception {
         // given
         MockHttpServletRequest request = createRequest("malformed-token");
 

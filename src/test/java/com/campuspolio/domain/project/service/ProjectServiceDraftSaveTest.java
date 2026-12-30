@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
+import org.springframework.test.context.ActiveProfiles;
 
 import java.util.List;
 
@@ -37,7 +38,8 @@ import static org.mockito.Mockito.when;
  * 임시저장 → 이어서 저장 (실제 JPA + H2, 요청마다 영속성 컨텍스트를 비워 별도 요청처럼 실행)
  * 본문·썸네일 변환은 각 Resolver 단위 테스트에서 검증하고, 여기서는 그대로 통과시킨다.
  */
-@DataJpaTest(properties = "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect")
+@DataJpaTest
+@ActiveProfiles("test")
 class ProjectServiceDraftSaveTest {
 
     @Autowired TestEntityManager em;

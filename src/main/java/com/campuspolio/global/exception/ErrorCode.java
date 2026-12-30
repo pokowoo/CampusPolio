@@ -42,9 +42,20 @@ public enum ErrorCode {
             "AI 리뷰 결과를 처리하는 중 오류가 발생했습니다."
     ),
 
+    // AI(Claude) 응답 문제는 외부 의존성 오류이므로 502로 응답한다.
     PROJECT_REVIEW_TRUNCATED(
-            HttpStatus.INTERNAL_SERVER_ERROR,
-            "AI 리뷰 응답이 길이 제한을 넘어 중간에 잘렸습니다. 다시 시도해 주세요."
+            HttpStatus.BAD_GATEWAY,
+            "리뷰할 코드가 많아 AI 응답이 중간에 잘렸습니다. 리뷰용 코드 파일 수를 줄여 다시 시도해 주세요."
+    ),
+
+    PROJECT_REVIEW_REFUSED(
+            HttpStatus.BAD_GATEWAY,
+            "AI가 이 코드에 대한 리뷰를 거절했습니다."
+    ),
+
+    PROJECT_REVIEW_EMPTY_RESPONSE(
+            HttpStatus.BAD_GATEWAY,
+            "AI 리뷰 응답이 비어 있습니다. 잠시 후 다시 시도해 주세요."
     ),
 
     S3_UPLOAD_FAILED(

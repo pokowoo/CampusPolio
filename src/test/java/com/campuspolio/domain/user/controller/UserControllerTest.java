@@ -127,14 +127,21 @@ class UserControllerTest {
         List<String> setCookies =
                 result.getResponse().getHeaders(HttpHeaders.SET_COOKIE);
 
+        // 브라우저가 쿠키를 지우려면 Path, Secure, SameSite가 로그인 때 발급한 쿠키와 같아야 한다.
         assertThat(setCookies)
-                .anySatisfy(cookie -> assertThat(cookie)
-                        .contains("accessToken=")
-                        .contains("Max-Age=0"));
+                .anySatisfy(cookie -> assertDeletedCookie(cookie, "accessToken"));
 
         assertThat(setCookies)
-                .anySatisfy(cookie -> assertThat(cookie)
-                        .contains("refreshToken=")
-                        .contains("Max-Age=0"));
+                .anySatisfy(cookie -> assertDeletedCookie(cookie, "refreshToken"));
+    }
+
+    private static void assertDeletedCookie(String cookie, String name) {
+        assertThat(cookie)
+                .startsWith(name + "=;")
+                .contains("Max-Age=0")
+                .contains("Path=/")
+                .contains("Secure")
+                .contains("HttpOnly")
+                .contains("SameSite=None");
     }
 }
