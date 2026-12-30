@@ -15,20 +15,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.boot.autoconfigure.domain.EntityScan;
+import org.springframework.test.context.ActiveProfiles;
 import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@DataJpaTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:profiletest;MODE=MySQL;DB_CLOSE_DELAY=-1",
-        "spring.datasource.driver-class-name=org.h2.Driver",
-        "spring.datasource.username=sa",
-        "spring.datasource.password=",
-        "spring.jpa.hibernate.ddl-auto=create-drop",
-        // 테스트 application.yml의 MySQL8Dialect는 H2가 모르는 "engine=InnoDB"를 붙이므로 H2 방언을 쓴다.
-        "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
-        "spring.jpa.show-sql=true"
-})
+@DataJpaTest
+@ActiveProfiles("test")
 @EntityScan(basePackages = "com.campuspolio.domain")
 @Import(ProfileService.class)
 class ProfileServiceIntegrationTest {

@@ -6,6 +6,9 @@ spring:
     password:
 
   jpa:
+    # 기본 테스트 application.yml의 MySQL8Dialect는 H2가 모르는 "engine=InnoDB"를 붙인다.
+    # H2를 쓰는 JPA 테스트는 @ActiveProfiles("test")로 이 방언을 쓴다.
+    database-platform: org.hibernate.dialect.H2Dialect
     hibernate:
       ddl-auto: create-drop
     show-sql: true
