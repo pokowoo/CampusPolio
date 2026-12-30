@@ -17,6 +17,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.test.web.client.response.DefaultResponseCreator;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 
@@ -224,6 +225,27 @@ class ClaudeClientTest {
     }
 
     @Test
+    @DisplayName("프롬프트 초과 문구는 대소문자를 가리지 않고 PROJECT_REVIEW_INPUT_TOO_LARGE로 던진다")
+    void review_promptTooLongMixedCase_throwsInputTooLarge() {
+        server.expect(requestTo(MESSAGES_URL))
+                .andRespond(errorResponse(400, "invalid_request_error",
+                        "Prompt Is Too Long: 250000 tokens > 200000 maximum"));
+
+        assertHttpError(ErrorCode.PROJECT_REVIEW_INPUT_TOO_LARGE);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("본문이 빈 400은 PROJECT_REVIEW_UPSTREAM_REJECTED로 던진다")
+    void review_badRequestEmptyBody_throwsUpstreamRejected() {
+        server.expect(requestTo(MESSAGES_URL))
+                .andRespond(withStatus(HttpStatusCode.valueOf(400)));
+
+        assertHttpError(ErrorCode.PROJECT_REVIEW_UPSTREAM_REJECTED);
+        server.verify();
+    }
+
+    @Test
     @DisplayName("요청 크기 초과(413)도 PROJECT_REVIEW_INPUT_TOO_LARGE로 던진다")
     void review_requestTooLarge_throwsInputTooLarge() {
         server.expect(requestTo(MESSAGES_URL))
@@ -238,7 +260,8 @@ class ClaudeClientTest {
     void review_httpError_logsAbbreviatedBodyOnly() {
         String longMessage = "x".repeat(ClaudeClient.ERROR_BODY_LOG_LIMIT * 2);
         server.expect(requestTo(MESSAGES_URL))
-                .andRespond(errorResponse(500, "api_error", longMessage));
+                .andRespond(errorResponse(500, "api_error", longMessage)
+                        .header("request-id", "req_test_123"));
 
         Logger logger = (Logger) LoggerFactory.getLogger(ClaudeClient.class);
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
@@ -258,7 +281,9 @@ class ClaudeClientTest {
                 .satisfies(event -> {
                     assertThat(event.getLevel()).isEqualTo(Level.WARN);
                     assertThat(event.getFormattedMessage())
+                            .contains("code=PROJECT_REVIEW_UPSTREAM_ERROR")
                             .contains("status=500")
+                            .contains("request-id=req_test_123")
                             .contains("...")
                             .doesNotContain(longMessage);
                 });
@@ -298,7 +323,7 @@ class ClaudeClientTest {
                         .isEqualTo(expected));
     }
 
-    private static org.springframework.test.web.client.ResponseCreator errorResponse(
+    private static DefaultResponseCreator errorResponse(
             int status, String errorType, String message) {
         return withStatus(HttpStatusCode.valueOf(status))
                 .contentType(MediaType.APPLICATION_JSON)
