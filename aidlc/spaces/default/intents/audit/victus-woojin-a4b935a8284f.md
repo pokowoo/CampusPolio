@@ -100,3 +100,25 @@
 **Digest**: 4843bcb8281307ef8c3ed282b3f9ee558455d67ba03c55ae481e9eacc72b0a6f
 
 ---
+
+## Document Updated
+**Timestamp**: 2026-12-30T06:38:58Z
+**Event**: DOCUMENT_UPDATED
+**Space**: default
+**Document**: 01a2c584-a82d-7d55-b1f8-d52f61d39d55
+**Change**: changed
+**Source**: documents/architecture-fargate-target.md
+**Digest**: b28060a84112ede9c90e71309fb61b1e2e2ba25c6a638e158e041460f3196277
+
+---
+
+## Document Updated
+**Timestamp**: 2026-12-30T06:38:58Z
+**Event**: DOCUMENT_UPDATED
+**Space**: default
+**Document**: 01a2c584-a835-7403-a53b-323364d870ad
+**Change**: changed
+**Source**: documents/fargate-migration-context.md
+**Digest**: 3109fe502862ea3a35d3f06a2a8624469894b8ed495e4201f7f8db380cdfb3e4
+
+---

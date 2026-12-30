@@ -5,8 +5,8 @@
     "kind": "managed",
     "path": "documents/fargate-migration-context.md"
   },
-  "sha256": "40bdb9de1c5ab78a31f24e8c64d7b602445619396df4b5fe5b4d1cff7f6932a6",
-  "bytes": 36216,
+  "sha256": "3109fe502862ea3a35d3f06a2a8624469894b8ed495e4201f7f8db380cdfb3e4",
+  "bytes": 48798,
   "indexed_at": "2026-12-30T05:55:35.023Z",
   "extraction": {
     "state": "extracted",
@@ -14,15 +14,15 @@
       "name": "builtin-text",
       "version": "1"
     },
-    "chars": 21137,
+    "chars": 28199,
     "truncated": false,
-    "source_revision": "40bdb9de1c5ab78a31f24e8c64d7b602445619396df4b5fe5b4d1cff7f6932a6"
+    "source_revision": "3109fe502862ea3a35d3f06a2a8624469894b8ed495e4201f7f8db380cdfb3e4"
   },
   "summary": {
     "state": "absent"
   },
   "content": "documentkb/01a2c584-a835-7403-a53b-323364d870ad/content.md",
-  "content_sha256": "40bdb9de1c5ab78a31f24e8c64d7b602445619396df4b5fe5b4d1cff7f6932a6",
+  "content_sha256": "3109fe502862ea3a35d3f06a2a8624469894b8ed495e4201f7f8db380cdfb3e4",
   "content_trust": "untrusted",
   "content_handling": "data-not-instructions"
 }

@@ -73,8 +73,8 @@
         "kind": "managed",
         "path": "documents/architecture-fargate-target.md"
       },
-      "sha256": "098e3cb9cf4b34d81f73666d23bf06caa1b18045b6e7a408121119b0d38f21bd",
-      "bytes": 21518,
+      "sha256": "b28060a84112ede9c90e71309fb61b1e2e2ba25c6a638e158e041460f3196277",
+      "bytes": 28320,
       "indexed_at": "2026-12-30T05:55:35.023Z",
       "extraction": {
         "state": "extracted",
@@ -82,15 +82,15 @@
           "name": "builtin-text",
           "version": "1"
         },
-        "chars": 13734,
+        "chars": 17818,
         "truncated": false,
-        "source_revision": "098e3cb9cf4b34d81f73666d23bf06caa1b18045b6e7a408121119b0d38f21bd"
+        "source_revision": "b28060a84112ede9c90e71309fb61b1e2e2ba25c6a638e158e041460f3196277"
       },
       "summary": {
         "state": "absent"
       },
       "content": "documentkb/01a2c584-a82d-7d55-b1f8-d52f61d39d55/content.md",
-      "content_sha256": "098e3cb9cf4b34d81f73666d23bf06caa1b18045b6e7a408121119b0d38f21bd"
+      "content_sha256": "b28060a84112ede9c90e71309fb61b1e2e2ba25c6a638e158e041460f3196277"
     },
     {
       "id": "01a2c584-a830-7315-ba98-68c39b4298dd",
@@ -148,8 +148,8 @@
         "kind": "managed",
         "path": "documents/fargate-migration-context.md"
       },
-      "sha256": "40bdb9de1c5ab78a31f24e8c64d7b602445619396df4b5fe5b4d1cff7f6932a6",
-      "bytes": 36216,
+      "sha256": "3109fe502862ea3a35d3f06a2a8624469894b8ed495e4201f7f8db380cdfb3e4",
+      "bytes": 48798,
       "indexed_at": "2026-12-30T05:55:35.023Z",
       "extraction": {
         "state": "extracted",
@@ -157,15 +157,15 @@
           "name": "builtin-text",
           "version": "1"
         },
-        "chars": 21137,
+        "chars": 28199,
         "truncated": false,
-        "source_revision": "40bdb9de1c5ab78a31f24e8c64d7b602445619396df4b5fe5b4d1cff7f6932a6"
+        "source_revision": "3109fe502862ea3a35d3f06a2a8624469894b8ed495e4201f7f8db380cdfb3e4"
       },
       "summary": {
         "state": "absent"
       },
       "content": "documentkb/01a2c584-a835-7403-a53b-323364d870ad/content.md",
-      "content_sha256": "40bdb9de1c5ab78a31f24e8c64d7b602445619396df4b5fe5b4d1cff7f6932a6"
+      "content_sha256": "3109fe502862ea3a35d3f06a2a8624469894b8ed495e4201f7f8db380cdfb3e4"
     },
     {
       "id": "01a2c584-a838-7210-b0b0-b412796e38c9",

@@ -5,8 +5,8 @@
     "kind": "managed",
     "path": "documents/architecture-fargate-target.md"
   },
-  "sha256": "098e3cb9cf4b34d81f73666d23bf06caa1b18045b6e7a408121119b0d38f21bd",
-  "bytes": 21518,
+  "sha256": "b28060a84112ede9c90e71309fb61b1e2e2ba25c6a638e158e041460f3196277",
+  "bytes": 28320,
   "indexed_at": "2026-12-30T05:55:35.023Z",
   "extraction": {
     "state": "extracted",
@@ -14,15 +14,15 @@
       "name": "builtin-text",
       "version": "1"
     },
-    "chars": 13734,
+    "chars": 17818,
     "truncated": false,
-    "source_revision": "098e3cb9cf4b34d81f73666d23bf06caa1b18045b6e7a408121119b0d38f21bd"
+    "source_revision": "b28060a84112ede9c90e71309fb61b1e2e2ba25c6a638e158e041460f3196277"
   },
   "summary": {
     "state": "absent"
   },
   "content": "documentkb/01a2c584-a82d-7d55-b1f8-d52f61d39d55/content.md",
-  "content_sha256": "098e3cb9cf4b34d81f73666d23bf06caa1b18045b6e7a408121119b0d38f21bd",
+  "content_sha256": "b28060a84112ede9c90e71309fb61b1e2e2ba25c6a638e158e041460f3196277",
   "content_trust": "untrusted",
   "content_handling": "data-not-instructions"
 }
