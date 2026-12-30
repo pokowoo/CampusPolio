@@ -2,6 +2,7 @@ package com.campuspolio.global.claude;
 
 import com.campuspolio.global.exception.CustomException;
 import com.campuspolio.global.exception.ErrorCode;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -10,7 +11,11 @@ import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
+
+import java.net.SocketTimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -18,8 +23,10 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withTooManyRequests;
 
 class ClaudeClientTest {
 
@@ -109,16 +116,91 @@ class ClaudeClientTest {
     }
 
     @Test
-    @DisplayName("Claude 서버 오류면 기존처럼 RuntimeException으로 감싸 던진다")
-    void review_serverError_throwsRuntimeException() {
+    @DisplayName("텍스트가 공백뿐이면 PROJECT_REVIEW_EMPTY_RESPONSE로 구분한다")
+    void review_blankText_throwsEmptyResponse() {
+        server.expect(requestTo(MESSAGES_URL))
+                .andRespond(success(response("\"end_turn\"", "[{\"type\": \"text\", \"text\": \"  \\n\\t \"}]")));
+
+        assertErrorCode(ErrorCode.PROJECT_REVIEW_EMPTY_RESPONSE);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("텍스트가 null이면 PROJECT_REVIEW_EMPTY_RESPONSE로 구분한다")
+    void review_nullText_throwsEmptyResponse() {
+        server.expect(requestTo(MESSAGES_URL))
+                .andRespond(success(response("\"end_turn\"", "[{\"type\": \"text\", \"text\": null}]")));
+
+        assertErrorCode(ErrorCode.PROJECT_REVIEW_EMPTY_RESPONSE);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("응답 본문이 비어 있으면 PROJECT_REVIEW_EMPTY_RESPONSE로 구분한다")
+    void review_emptyBody_throwsEmptyResponse() {
+        server.expect(requestTo(MESSAGES_URL))
+                .andRespond(success(""));
+
+        assertErrorCode(ErrorCode.PROJECT_REVIEW_EMPTY_RESPONSE);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("분류하지 않은 종료 사유(stop_sequence)도 내용이 있으면 텍스트를 돌려준다")
+    void review_unclassifiedStopReason_returnsText() {
+        server.expect(requestTo(MESSAGES_URL))
+                .andRespond(success(response("\"stop_sequence\"", textContent("{\"totalScore\": 60}"))));
+
+        assertThat(claudeClient.review("prompt")).isEqualTo("{\"totalScore\": 60}");
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("Claude 서버 오류(5xx)는 원인을 담아 PROJECT_REVIEW_UPSTREAM_ERROR로 던진다")
+    void review_serverError_throwsUpstreamError() {
         server.expect(requestTo(MESSAGES_URL))
                 .andRespond(withServerError());
 
-        assertThatThrownBy(() -> claudeClient.review("prompt"))
-                .isInstanceOf(RuntimeException.class)
-                .isNotInstanceOf(CustomException.class)
-                .hasMessage("Claude 리뷰 생성 실패");
+        assertUpstreamError(RestClientResponseException.class);
         server.verify();
+    }
+
+    @Test
+    @DisplayName("요청 한도 초과(429)도 PROJECT_REVIEW_UPSTREAM_ERROR로 던진다")
+    void review_tooManyRequests_throwsUpstreamError() {
+        server.expect(requestTo(MESSAGES_URL))
+                .andRespond(withTooManyRequests());
+
+        assertUpstreamError(RestClientResponseException.class);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("연결·읽기 실패도 PROJECT_REVIEW_UPSTREAM_ERROR로 던진다")
+    void review_ioFailure_throwsUpstreamError() {
+        server.expect(requestTo(MESSAGES_URL))
+                .andRespond(withException(new SocketTimeoutException("read timed out")));
+
+        assertUpstreamError(ResourceAccessException.class);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("응답이 JSON이 아니면 PROJECT_REVIEW_UPSTREAM_ERROR로 던진다")
+    void review_malformedBody_throwsUpstreamError() {
+        server.expect(requestTo(MESSAGES_URL))
+                .andRespond(success("<html>bad gateway</html>"));
+
+        assertUpstreamError(JsonProcessingException.class);
+        server.verify();
+    }
+
+    private void assertUpstreamError(Class<? extends Throwable> expectedCause) {
+        assertThatThrownBy(() -> claudeClient.review("prompt"))
+                .isInstanceOf(CustomException.class)
+                .hasCauseInstanceOf(expectedCause)
+                .satisfies(e -> assertThat(((CustomException) e).getErrorCode())
+                        .isEqualTo(ErrorCode.PROJECT_REVIEW_UPSTREAM_ERROR));
     }
 
     private void assertErrorCode(ErrorCode expected) {

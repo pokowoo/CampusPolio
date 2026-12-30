@@ -6,8 +6,7 @@ spring:
     password: 1234
 
   jpa:
-    database-platform: org.hibernate.dialect.MySQL8Dialect
-
+    # 방언은 지정하지 않는다. Hibernate 6이 연결한 DB에서 알아낸다(MySQL8Dialect는 폐기 예정).
     hibernate:
       ddl-auto: create-drop
 

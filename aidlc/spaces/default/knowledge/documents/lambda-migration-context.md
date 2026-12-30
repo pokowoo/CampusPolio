@@ -22,7 +22,7 @@
 
 - 외부 호출: Google 공개키(googleapis.com), Gmail SMTP(smtp.gmail.com:587), Claude API(api.anthropic.com), S3, 앱 시작 시 STS(S3Config.checkAwsIdentity)
 
-- AI 리뷰(ProjectReviewService): 코드 파일 최대 20개, 파일당 2만 자를 프롬프트에 넣고 max_tokens 3000으로 호출한다. ClaudeConfig의 RestClient에 타임아웃이 없다.
+- AI 리뷰(ProjectReviewService): 코드 파일 최대 20개, 파일당 2만 자를 프롬프트에 넣고 max_tokens 8000으로 호출한다(3000에서 응답이 잘려 올렸다). Claude 호출·응답 오류는 502로 응답한다. ClaudeConfig의 RestClient에 타임아웃이 없다.
 
 - 설정: ddl-auto: validate, org.hibernate.SQL: debug
 
@@ -107,7 +107,9 @@
 
 3. Redis 의존성, 설정, compose 서비스를 제거한다(사용처 검색 후).
 
-4. Claude RestClient에 연결·읽기 타임아웃을 설정한다.
+4. Claude RestClient에 연결·읽기 타임아웃을 설정한다. 읽기 타임아웃은 Lambda 제한 시간(120초)보다 짧게 두고, ClaudeClient.MAX_TOKENS(현재 8000)를 그 시간 안에 생성할 수 있는 크기로 다시 정한다. 타임아웃이 나면 지금처럼 PROJECT_REVIEW_UPSTREAM_ERROR(502)로 응답한다.
+
+   - ProjectReviewService는 클래스 전체가 `@Transactional(readOnly = true)`라서 Claude 호출(약 20초) 동안 DB 커넥션을 잡고 있다. Hikari 풀이 2개라 리뷰 요청 두 개면 풀이 바닥난다. DB 조회만 트랜잭션 안에서 하고 파일 다운로드와 Claude 호출은 트랜잭션 밖으로 뺀다.
 
 5. Hikari 풀 크기를 줄인다(maximum-pool-size 2, minimum-idle 1).
 
