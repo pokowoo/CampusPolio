@@ -7,6 +7,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -23,10 +24,13 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withBadRequest;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withTooManyRequests;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withUnauthorizedRequest;
 
 class ClaudeClientTest {
 
@@ -176,6 +180,38 @@ class ClaudeClientTest {
     }
 
     @Test
+    @DisplayName("Claude 과부하(529)도 PROJECT_REVIEW_UPSTREAM_ERROR로 던진다")
+    void review_overloaded_throwsUpstreamError() {
+        server.expect(requestTo(MESSAGES_URL))
+                .andRespond(withStatus(HttpStatusCode.valueOf(529))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"type\": \"error\", \"error\": {\"type\": \"overloaded_error\", \"message\": \"Overloaded\"}}"));
+
+        assertUpstreamError(RestClientResponseException.class);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("API 키 오류(401)는 다시 시도해도 안 되므로 PROJECT_REVIEW_UPSTREAM_REJECTED로 던진다")
+    void review_unauthorized_throwsUpstreamRejected() {
+        server.expect(requestTo(MESSAGES_URL))
+                .andRespond(withUnauthorizedRequest());
+
+        assertErrorCodeWithCause(ErrorCode.PROJECT_REVIEW_UPSTREAM_REJECTED, RestClientResponseException.class);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("잘못된 요청(400)도 PROJECT_REVIEW_UPSTREAM_REJECTED로 던진다")
+    void review_badRequest_throwsUpstreamRejected() {
+        server.expect(requestTo(MESSAGES_URL))
+                .andRespond(withBadRequest());
+
+        assertErrorCodeWithCause(ErrorCode.PROJECT_REVIEW_UPSTREAM_REJECTED, RestClientResponseException.class);
+        server.verify();
+    }
+
+    @Test
     @DisplayName("연결·읽기 실패도 PROJECT_REVIEW_UPSTREAM_ERROR로 던진다")
     void review_ioFailure_throwsUpstreamError() {
         server.expect(requestTo(MESSAGES_URL))
@@ -186,21 +222,25 @@ class ClaudeClientTest {
     }
 
     @Test
-    @DisplayName("응답이 JSON이 아니면 PROJECT_REVIEW_UPSTREAM_ERROR로 던진다")
-    void review_malformedBody_throwsUpstreamError() {
+    @DisplayName("응답이 Messages API 형식의 JSON이 아니면 PROJECT_REVIEW_PARSE_ERROR로 던진다")
+    void review_malformedBody_throwsParseError() {
         server.expect(requestTo(MESSAGES_URL))
                 .andRespond(success("<html>bad gateway</html>"));
 
-        assertUpstreamError(JsonProcessingException.class);
+        assertErrorCodeWithCause(ErrorCode.PROJECT_REVIEW_PARSE_ERROR, JsonProcessingException.class);
         server.verify();
     }
 
     private void assertUpstreamError(Class<? extends Throwable> expectedCause) {
+        assertErrorCodeWithCause(ErrorCode.PROJECT_REVIEW_UPSTREAM_ERROR, expectedCause);
+    }
+
+    private void assertErrorCodeWithCause(ErrorCode expected, Class<? extends Throwable> expectedCause) {
         assertThatThrownBy(() -> claudeClient.review("prompt"))
                 .isInstanceOf(CustomException.class)
                 .hasCauseInstanceOf(expectedCause)
                 .satisfies(e -> assertThat(((CustomException) e).getErrorCode())
-                        .isEqualTo(ErrorCode.PROJECT_REVIEW_UPSTREAM_ERROR));
+                        .isEqualTo(expected));
     }
 
     private void assertErrorCode(ErrorCode expected) {
