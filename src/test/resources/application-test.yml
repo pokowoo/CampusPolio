@@ -1,4 +1,6 @@
 spring:
+  # @DataJpaTest는 이 datasource 대신 자체 내장 DB로 바꿔 끼운다(@AutoConfigureTestDatabase 기본값).
+  # 이 블록은 test 프로필로 전체 컨텍스트를 띄우는 테스트를 위해 남겨 둔다.
   datasource:
     url: jdbc:h2:mem:campuspolio_test;MODE=MySQL;DB_CLOSE_DELAY=-1
     driver-class-name: org.h2.Driver
@@ -6,12 +8,12 @@ spring:
     password:
 
   jpa:
-    # 기본 테스트 application.yml의 MySQL8Dialect는 H2가 모르는 "engine=InnoDB"를 붙인다.
+    # MySQL 방언은 H2가 모르는 "engine=InnoDB"를 붙이므로 H2 방언을 명시한다.
     # H2를 쓰는 JPA 테스트는 @ActiveProfiles("test")로 이 방언을 쓴다.
     database-platform: org.hibernate.dialect.H2Dialect
     hibernate:
       ddl-auto: create-drop
-    show-sql: true
+    # SQL 출력은 기본 테스트 application.yml의 org.hibernate.SQL: debug 로그로 충분해서 show-sql은 끈다.
     properties:
       hibernate:
         format_sql: true

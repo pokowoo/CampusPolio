@@ -37,12 +37,18 @@ public enum ErrorCode {
             "Google 계정에서 이메일을 가져올 수 없습니다."
     ),
 
+    // AI(Claude) 호출·응답 문제는 외부 의존성 오류이므로 502로 응답한다.
+    // 응답이 약속한 JSON 형식이 아닌 것도 AI 쪽 문제라 502로 둔다.
     PROJECT_REVIEW_PARSE_ERROR(
-            HttpStatus.INTERNAL_SERVER_ERROR,
+            HttpStatus.BAD_GATEWAY,
             "AI 리뷰 결과를 처리하는 중 오류가 발생했습니다."
     ),
 
-    // AI(Claude) 응답 문제는 외부 의존성 오류이므로 502로 응답한다.
+    PROJECT_REVIEW_UPSTREAM_ERROR(
+            HttpStatus.BAD_GATEWAY,
+            "AI 리뷰 서버와 통신하지 못했습니다. 잠시 후 다시 시도해 주세요."
+    ),
+
     PROJECT_REVIEW_TRUNCATED(
             HttpStatus.BAD_GATEWAY,
             "리뷰할 코드가 많아 AI 응답이 중간에 잘렸습니다. 리뷰용 코드 파일 수를 줄여 다시 시도해 주세요."

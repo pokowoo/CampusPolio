@@ -3,12 +3,14 @@ package com.campuspolio.global.claude;
 import com.campuspolio.global.claude.dto.ClaudeResponse;
 import com.campuspolio.global.exception.CustomException;
 import com.campuspolio.global.exception.ErrorCode;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
 import java.util.Map;
 import java.util.Set;
@@ -22,6 +24,8 @@ public class ClaudeClient {
     // Lambda(제한 시간 120초)로 옮길 때 RestClient 읽기 타임아웃을 함수 제한보다 짧게 두고,
     // 이 값을 그 시간 안에 생성할 수 있는 크기로 다시 정해야 한다.
     static final int MAX_TOKENS = 8000;
+
+    private static final String STOP_REASON_END_TURN = "end_turn";
 
     private static final String STOP_REASON_REFUSAL = "refusal";
 
@@ -98,6 +102,15 @@ public class ClaudeClient {
                     ErrorCode.PROJECT_REVIEW_REFUSED
             );
         }
+
+        // stop_sequence, pause_turn 등 분류하지 않은 사유는 내용 검사로 넘기고 기록만 남긴다.
+        if (!STOP_REASON_END_TURN.equals(stopReason)) {
+
+            log.debug(
+                    "Claude 리뷰 응답 종료 사유(분류 안 함): stop_reason={}",
+                    stopReason
+            );
+        }
     }
 
     private static Integer outputTokens(
@@ -113,9 +126,11 @@ public class ClaudeClient {
             String prompt
     ) {
 
+        String response;
+
         try {
 
-            String response =
+            response =
                     claudeRestClient.post()
                             .uri("/v1/messages")
                             .header("x-api-key", apiKey)
@@ -140,15 +155,34 @@ public class ClaudeClient {
                             .retrieve()
                             .body(String.class);
 
+        } catch (RestClientException e) {
+
+            // HTTP 4xx·5xx(인증, 요청 한도, 과부하 등)와 연결·읽기 실패.
+            // 원인은 예외에 담겨 GlobalExceptionHandler 로그에 남는다.
+            throw new CustomException(
+                    ErrorCode.PROJECT_REVIEW_UPSTREAM_ERROR,
+                    e
+            );
+        }
+
+        if (response == null || response.isBlank()) {
+
+            throw new CustomException(
+                    ErrorCode.PROJECT_REVIEW_EMPTY_RESPONSE
+            );
+        }
+
+        try {
+
             return objectMapper.readValue(
                     response,
                     ClaudeResponse.class
             );
 
-        } catch (Exception e) {
+        } catch (JsonProcessingException e) {
 
-            throw new RuntimeException(
-                    "Claude 리뷰 생성 실패",
+            throw new CustomException(
+                    ErrorCode.PROJECT_REVIEW_UPSTREAM_ERROR,
                     e
             );
         }
