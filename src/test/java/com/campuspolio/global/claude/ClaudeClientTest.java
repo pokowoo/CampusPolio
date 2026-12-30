@@ -2,8 +2,13 @@ package com.campuspolio.global.claude;
 
 import com.campuspolio.global.exception.CustomException;
 import com.campuspolio.global.exception.ErrorCode;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import org.junit.jupiter.api.BeforeEach;
+import org.slf4j.LoggerFactory;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
@@ -14,7 +19,6 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientResponseException;
 
 import java.net.SocketTimeoutException;
 
@@ -24,7 +28,6 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
-import static org.springframework.test.web.client.response.MockRestResponseCreators.withBadRequest;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
@@ -160,12 +163,12 @@ class ClaudeClientTest {
     }
 
     @Test
-    @DisplayName("Claude 서버 오류(5xx)는 원인을 담아 PROJECT_REVIEW_UPSTREAM_ERROR로 던진다")
+    @DisplayName("Claude 서버 오류(5xx)는 PROJECT_REVIEW_UPSTREAM_ERROR로 던진다")
     void review_serverError_throwsUpstreamError() {
         server.expect(requestTo(MESSAGES_URL))
                 .andRespond(withServerError());
 
-        assertUpstreamError(RestClientResponseException.class);
+        assertHttpError(ErrorCode.PROJECT_REVIEW_UPSTREAM_ERROR);
         server.verify();
     }
 
@@ -175,7 +178,7 @@ class ClaudeClientTest {
         server.expect(requestTo(MESSAGES_URL))
                 .andRespond(withTooManyRequests());
 
-        assertUpstreamError(RestClientResponseException.class);
+        assertHttpError(ErrorCode.PROJECT_REVIEW_UPSTREAM_ERROR);
         server.verify();
     }
 
@@ -183,11 +186,9 @@ class ClaudeClientTest {
     @DisplayName("Claude 과부하(529)도 PROJECT_REVIEW_UPSTREAM_ERROR로 던진다")
     void review_overloaded_throwsUpstreamError() {
         server.expect(requestTo(MESSAGES_URL))
-                .andRespond(withStatus(HttpStatusCode.valueOf(529))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .body("{\"type\": \"error\", \"error\": {\"type\": \"overloaded_error\", \"message\": \"Overloaded\"}}"));
+                .andRespond(errorResponse(529, "overloaded_error", "Overloaded"));
 
-        assertUpstreamError(RestClientResponseException.class);
+        assertHttpError(ErrorCode.PROJECT_REVIEW_UPSTREAM_ERROR);
         server.verify();
     }
 
@@ -197,17 +198,70 @@ class ClaudeClientTest {
         server.expect(requestTo(MESSAGES_URL))
                 .andRespond(withUnauthorizedRequest());
 
-        assertErrorCodeWithCause(ErrorCode.PROJECT_REVIEW_UPSTREAM_REJECTED, RestClientResponseException.class);
+        assertHttpError(ErrorCode.PROJECT_REVIEW_UPSTREAM_REJECTED);
         server.verify();
     }
 
     @Test
-    @DisplayName("잘못된 요청(400)도 PROJECT_REVIEW_UPSTREAM_REJECTED로 던진다")
+    @DisplayName("프롬프트 초과가 아닌 잘못된 요청(400)은 PROJECT_REVIEW_UPSTREAM_REJECTED로 던진다")
     void review_badRequest_throwsUpstreamRejected() {
         server.expect(requestTo(MESSAGES_URL))
-                .andRespond(withBadRequest());
+                .andRespond(errorResponse(400, "invalid_request_error", "messages: field required"));
 
-        assertErrorCodeWithCause(ErrorCode.PROJECT_REVIEW_UPSTREAM_REJECTED, RestClientResponseException.class);
+        assertHttpError(ErrorCode.PROJECT_REVIEW_UPSTREAM_REJECTED);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("프롬프트가 컨텍스트 창을 넘은 400은 PROJECT_REVIEW_INPUT_TOO_LARGE로 던진다")
+    void review_promptTooLong_throwsInputTooLarge() {
+        server.expect(requestTo(MESSAGES_URL))
+                .andRespond(errorResponse(400, "invalid_request_error",
+                        "prompt is too long: 250000 tokens > 200000 maximum"));
+
+        assertHttpError(ErrorCode.PROJECT_REVIEW_INPUT_TOO_LARGE);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("요청 크기 초과(413)도 PROJECT_REVIEW_INPUT_TOO_LARGE로 던진다")
+    void review_requestTooLarge_throwsInputTooLarge() {
+        server.expect(requestTo(MESSAGES_URL))
+                .andRespond(errorResponse(413, "request_too_large", "Request exceeds the maximum allowed number of bytes."));
+
+        assertHttpError(ErrorCode.PROJECT_REVIEW_INPUT_TOO_LARGE);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("HTTP 오류 본문은 잘라서 warn 로그 한 줄에만 남기고 예외에는 담지 않는다")
+    void review_httpError_logsAbbreviatedBodyOnly() {
+        String longMessage = "x".repeat(ClaudeClient.ERROR_BODY_LOG_LIMIT * 2);
+        server.expect(requestTo(MESSAGES_URL))
+                .andRespond(errorResponse(500, "api_error", longMessage));
+
+        Logger logger = (Logger) LoggerFactory.getLogger(ClaudeClient.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            assertThatThrownBy(() -> claudeClient.review("prompt"))
+                    .isInstanceOf(CustomException.class)
+                    .hasNoCause()
+                    .satisfies(e -> assertThat(e.getMessage()).doesNotContain(longMessage));
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(appender.list)
+                .singleElement()
+                .satisfies(event -> {
+                    assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                    assertThat(event.getFormattedMessage())
+                            .contains("status=500")
+                            .contains("...")
+                            .doesNotContain(longMessage);
+                });
         server.verify();
     }
 
@@ -233,6 +287,23 @@ class ClaudeClientTest {
 
     private void assertUpstreamError(Class<? extends Throwable> expectedCause) {
         assertErrorCodeWithCause(ErrorCode.PROJECT_REVIEW_UPSTREAM_ERROR, expectedCause);
+    }
+
+    // HTTP 오류는 본문 전체가 담긴 Spring 예외를 원인으로 넘기지 않는다.
+    private void assertHttpError(ErrorCode expected) {
+        assertThatThrownBy(() -> claudeClient.review("prompt"))
+                .isInstanceOf(CustomException.class)
+                .hasNoCause()
+                .satisfies(e -> assertThat(((CustomException) e).getErrorCode())
+                        .isEqualTo(expected));
+    }
+
+    private static org.springframework.test.web.client.ResponseCreator errorResponse(
+            int status, String errorType, String message) {
+        return withStatus(HttpStatusCode.valueOf(status))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"type\": \"error\", \"error\": {\"type\": \"%s\", \"message\": \"%s\"}}"
+                        .formatted(errorType, message));
     }
 
     private void assertErrorCodeWithCause(ErrorCode expected, Class<? extends Throwable> expectedCause) {
