@@ -1,5 +1,9 @@
 # CampusPolio Lambda 전환 컨텍스트
 
+> **상태: 폐기, fargate 문서로 대체.**
+> 대체 문서: `fargate-migration-context.md` (목표 구조는 `architecture-fargate-target.md`)
+> 메인 API를 Lambda 대신 ECS Fargate에서 실행하기로 바꾸면서(2026-12-30) 더 이상 쓰지 않는다. 이 문서를 새 인프라 설계의 기준으로 쓰지 않는다. 기록용으로만 남긴다.
+
 ## 목적
 
 - 배움용 프로젝트이고 트래픽은 매우 적다.

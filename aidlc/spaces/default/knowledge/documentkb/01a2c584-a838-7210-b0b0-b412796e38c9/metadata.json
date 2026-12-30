@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "01a2c584-a838-7210-b0b0-b412796e38c9",
+  "source": {
+    "kind": "managed",
+    "path": "documents/lambda-migration-context.md"
+  },
+  "sha256": "4843bcb8281307ef8c3ed282b3f9ee558455d67ba03c55ae481e9eacc72b0a6f",
+  "bytes": 19345,
+  "indexed_at": "2026-12-30T05:55:35.023Z",
+  "extraction": {
+    "state": "extracted",
+    "extractor": {
+      "name": "builtin-text",
+      "version": "1"
+    },
+    "chars": 11448,
+    "truncated": false,
+    "source_revision": "4843bcb8281307ef8c3ed282b3f9ee558455d67ba03c55ae481e9eacc72b0a6f"
+  },
+  "summary": {
+    "state": "absent"
+  },
+  "content": "documentkb/01a2c584-a838-7210-b0b0-b412796e38c9/content.md",
+  "content_sha256": "4843bcb8281307ef8c3ed282b3f9ee558455d67ba03c55ae481e9eacc72b0a6f",
+  "content_trust": "untrusted",
+  "content_handling": "data-not-instructions"
+}

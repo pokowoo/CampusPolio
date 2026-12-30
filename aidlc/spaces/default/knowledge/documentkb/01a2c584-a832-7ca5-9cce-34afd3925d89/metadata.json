@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "01a2c584-a832-7ca5-9cce-34afd3925d89",
+  "source": {
+    "kind": "managed",
+    "path": "documents/db-schema.md"
+  },
+  "sha256": "c4154c7c53dd2e8858109c296a2a0c5143e8bd7cb4aac35ed0eccfa6f0955c09",
+  "bytes": 12185,
+  "indexed_at": "2026-12-30T05:55:35.023Z",
+  "extraction": {
+    "state": "extracted",
+    "extractor": {
+      "name": "builtin-text",
+      "version": "1"
+    },
+    "chars": 10105,
+    "truncated": false,
+    "source_revision": "c4154c7c53dd2e8858109c296a2a0c5143e8bd7cb4aac35ed0eccfa6f0955c09"
+  },
+  "summary": {
+    "state": "absent"
+  },
+  "content": "documentkb/01a2c584-a832-7ca5-9cce-34afd3925d89/content.md",
+  "content_sha256": "c4154c7c53dd2e8858109c296a2a0c5143e8bd7cb4aac35ed0eccfa6f0955c09",
+  "content_trust": "untrusted",
+  "content_handling": "data-not-instructions"
+}

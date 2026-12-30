@@ -2,7 +2,7 @@
 
 > **상태: 레거시, 현재 사용하지 않음.**
 > EKS 실험 때의 구조다(관련 브랜치: `feature/eks-cicd`). 이전 AWS 계정은 폐쇄했고 리소스도 모두 지웠다.
-> 새 방향(Lambda 전환)은 `lambda-migration-context.md`를 따른다. 이 문서를 새 인프라 설계의 기준으로 쓰지 않는다.
+> 새 방향(ECS Fargate 전환)은 `fargate-migration-context.md`를 따른다(그 전의 Lambda 방향 `lambda-migration-context.md`는 폐기). 이 문서를 새 인프라 설계의 기준으로 쓰지 않는다.
 
 ## 개요
 

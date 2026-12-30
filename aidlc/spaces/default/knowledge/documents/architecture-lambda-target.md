@@ -1,6 +1,10 @@
 # CampusPolio 목표 아키텍처 (Lambda)
 
-> **상태: 목표 구조, 아직 만들지 않음.**
+> **상태: 폐기, fargate 문서로 대체.**
+> 대체 문서: `architecture-fargate-target.md` (결정 근거는 `fargate-migration-context.md`)
+> 메인 API를 Lambda 대신 ECS Fargate에서 실행하기로 바꾸면서(2026-12-30) 더 이상 쓰지 않는다. 이 문서를 새 인프라 설계의 기준으로 쓰지 않는다. 아래는 폐기 전의 내용이다.
+>
+> (폐기 전 상태: 목표 구조, 아직 만들지 않음.)
 > `lambda-migration-context.md`의 "확정한 방향"을 그림과 표로 옮긴 문서다. 결정의 근거와 세부 내용은 그 문서가 기준이다.
 > 이전 EKS 구조는 `architecture-eks-legacy.md`에 있고 사용하지 않는다.
 > "미정"으로 표시한 항목은 아직 결정하지 않은 것이다. 추측으로 채우지 않는다.

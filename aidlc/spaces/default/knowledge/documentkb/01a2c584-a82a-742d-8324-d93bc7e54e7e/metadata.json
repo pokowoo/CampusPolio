@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "01a2c584-a82a-742d-8324-d93bc7e54e7e",
+  "source": {
+    "kind": "managed",
+    "path": "documents/architecture-eks-legacy.md"
+  },
+  "sha256": "dab913eca91589ec1b72ebdd6898e44d69369e00d555e1cc879655c0da3387de",
+  "bytes": 4406,
+  "indexed_at": "2026-12-30T05:55:35.023Z",
+  "extraction": {
+    "state": "extracted",
+    "extractor": {
+      "name": "builtin-text",
+      "version": "1"
+    },
+    "chars": 3246,
+    "truncated": false,
+    "source_revision": "dab913eca91589ec1b72ebdd6898e44d69369e00d555e1cc879655c0da3387de"
+  },
+  "summary": {
+    "state": "absent"
+  },
+  "content": "documentkb/01a2c584-a82a-742d-8324-d93bc7e54e7e/content.md",
+  "content_sha256": "dab913eca91589ec1b72ebdd6898e44d69369e00d555e1cc879655c0da3387de",
+  "content_trust": "untrusted",
+  "content_handling": "data-not-instructions"
+}

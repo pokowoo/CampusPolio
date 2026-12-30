@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "01a2c584-a830-7315-ba98-68c39b4298dd",
+  "source": {
+    "kind": "managed",
+    "path": "documents/architecture-lambda-target.md"
+  },
+  "sha256": "77b9574c776d315cc4d938afbcb5c2c96fc1cc594744946926bed84abf35f3f8",
+  "bytes": 14518,
+  "indexed_at": "2026-12-30T05:55:35.023Z",
+  "extraction": {
+    "state": "extracted",
+    "extractor": {
+      "name": "builtin-text",
+      "version": "1"
+    },
+    "chars": 9258,
+    "truncated": false,
+    "source_revision": "77b9574c776d315cc4d938afbcb5c2c96fc1cc594744946926bed84abf35f3f8"
+  },
+  "summary": {
+    "state": "absent"
+  },
+  "content": "documentkb/01a2c584-a830-7315-ba98-68c39b4298dd/content.md",
+  "content_sha256": "77b9574c776d315cc4d938afbcb5c2c96fc1cc594744946926bed84abf35f3f8",
+  "content_trust": "untrusted",
+  "content_handling": "data-not-instructions"
+}

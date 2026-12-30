@@ -5,8 +5,8 @@
     "kind": "managed",
     "path": "documents/CampusPolio_AWS_네트워크_아키텍처.md"
   },
-  "sha256": "3cd971886d647e0b0aa789b849d5b7475af1c961fa2b2da63521b2a2f9c78b2a",
-  "bytes": 22503,
+  "sha256": "ac780f696e2b5bcff81379d29120d67c1bc9e508df075751410dfdceb8f86972",
+  "bytes": 23127,
   "indexed_at": "2026-12-28T10:31:17.827Z",
   "extraction": {
     "state": "extracted",
@@ -14,9 +14,9 @@
       "name": "builtin-text",
       "version": "1"
     },
-    "chars": 16633,
+    "chars": 17257,
     "truncated": false,
-    "source_revision": "3cd971886d647e0b0aa789b849d5b7475af1c961fa2b2da63521b2a2f9c78b2a"
+    "source_revision": "ac780f696e2b5bcff81379d29120d67c1bc9e508df075751410dfdceb8f86972"
   },
   "summary": {
     "state": "generated",
@@ -24,7 +24,7 @@
     "source_revision": "3cd971886d647e0b0aa789b849d5b7475af1c961fa2b2da63521b2a2f9c78b2a"
   },
   "content": "documentkb/01a2bc34-5c4f-77e4-9b8b-ca4978e4a3d4/content.md",
-  "content_sha256": "3cd971886d647e0b0aa789b849d5b7475af1c961fa2b2da63521b2a2f9c78b2a",
+  "content_sha256": "ac780f696e2b5bcff81379d29120d67c1bc9e508df075751410dfdceb8f86972",
   "copied_from": {
     "path": "document/CampusPolio_AWS_네트워크_아키텍처.md",
     "sha256": "3cd971886d647e0b0aa789b849d5b7475af1c961fa2b2da63521b2a2f9c78b2a"
